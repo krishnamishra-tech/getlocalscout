@@ -7,7 +7,6 @@ import {
   Check,
   X,
   Copy,
-  ShieldAlert,
   Globe,
   Smartphone,
   Monitor,
@@ -17,12 +16,18 @@ import {
   Phone,
   Star,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Download,
   Layers,
-  Calculator,
-  Trash2
+  Database
 } from 'lucide-react';
+import {
+  isSupabaseConfigured,
+  fetchLeadsFromSupabase,
+  upsertLeadsToSupabase,
+  updateLeadStageInSupabase
+} from './lib/supabase.js';
 
 const INITIAL_LEADS = [
   {
@@ -67,7 +72,7 @@ const INITIAL_LEADS = [
     rating: 4.9,
     reviews: 214,
     phone: '+91 98451 77230',
-    websiteStatus: 'Demo Sent',
+    websiteStatus: 'No Website Found',
     stage: 'Demo Sent',
     score: 97,
     coords: { x: 65, y: 30 },
@@ -282,19 +287,25 @@ function StandaloneDemoSite({ lead, themeKey, onExit }) {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('workspace');
+  // 'landing' = Public startup homepage | 'app' = Clean SaaS workspace
+  const [view, setView] = useState('landing');
+  const [appTab, setAppTab] = useState('radar');
+
   const [selectedCity, setSelectedCity] = useState('Greater Noida');
   const [selectedNiche, setSelectedNiche] = useState('Interior Designers');
 
   const [leads, setLeads] = useState(() => {
     try {
-      const saved = localStorage.getItem('localscout_leads_v1');
+      const saved = localStorage.getItem('localscout_leads_v2');
       return saved ? JSON.parse(saved) : INITIAL_LEADS;
     } catch {
       return INITIAL_LEADS;
     }
   });
 
+  const [dbStatus, setDbStatus] = useState(
+    isSupabaseConfigured ? 'Supabase Cloud Synced' : 'Browser Storage Active'
+  );
   const [activeLeadId, setActiveLeadId] = useState(INITIAL_LEADS[0].id);
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState('Verified Territory Dataset');
@@ -311,19 +322,37 @@ export default function App() {
   const [newBizArea, setNewBizArea] = useState('');
   const [newBizPhone, setNewBizPhone] = useState('');
 
+  // Landing page ROI & Gap checker state
   const [monthlyPitches, setMonthlyPitches] = useState(45);
   const [closeRate, setCloseRate] = useState(6);
   const [avgDealValue, setAvgDealValue] = useState(18000);
   const [currency, setCurrency] = useState('INR');
-
   const [auditUrl, setAuditUrl] = useState('');
   const [auditResult, setAuditResult] = useState(null);
 
+  // Sync from Supabase on initial load if configured
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    fetchLeadsFromSupabase()
+      .then((remoteLeads) => {
+        if (remoteLeads && remoteLeads.length > 0) {
+          setLeads(remoteLeads);
+          setActiveLeadId(remoteLeads[0].id);
+        } else {
+          upsertLeadsToSupabase(INITIAL_LEADS);
+        }
+        setDbStatus('Supabase Cloud Synced');
+      })
+      .catch(() => {
+        setDbStatus('Offline Fallback (Local)');
+      });
+  }, []);
+
   useEffect(() => {
     try {
-      localStorage.setItem('localscout_leads_v1', JSON.stringify(leads));
+      localStorage.setItem('localscout_leads_v2', JSON.stringify(leads));
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors
     }
   }, [leads]);
 
@@ -386,6 +415,7 @@ export default function App() {
         setLeads(enriched);
         setActiveLeadId(enriched[0].id);
         setDataSource(data.source || 'Live Google Places API');
+        upsertLeadsToSupabase(enriched);
         setLoading(false);
         return;
       }
@@ -403,7 +433,7 @@ export default function App() {
     setLoading(false);
   };
 
-  const handleAddCustomLead = (e) => {
+  const handleAddCustomLead = async (e) => {
     e.preventDefault();
     if (!newBizName.trim()) return;
     const slug = newBizName
@@ -432,10 +462,12 @@ export default function App() {
     setNewBizArea('');
     setNewBizPhone('');
     setShowAddLead(false);
+    await upsertLeadsToSupabase([custom]);
   };
 
-  const updateLeadStage = (id, newStage) => {
+  const updateLeadStage = async (id, newStage) => {
     setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, stage: newStage } : l)));
+    await updateLeadStageInSupabase(id, newStage);
   };
 
   const exportCsv = () => {
@@ -535,103 +567,381 @@ export default function App() {
   const planCost = currency === 'INR' ? 499 : 9;
   const roiMultiple = Math.max(1, Math.round(estimatedRevenue / planCost));
   const currentTheme = DEMO_THEMES[demoTheme];
-  const closedCount = leads.filter((l) => l.stage === 'Closed').length;
-  const sentCount = leads.filter((l) => l.stage !== 'New').length;
 
+  // =========================================================================
+  // VIEW 1: CLEAN PUBLIC STARTUP LANDING PAGE
+  // =========================================================================
+  if (view === 'landing') {
+    return (
+      <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-[#1D4ED8] selection:text-white">
+        <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded border border-zinc-900 bg-zinc-900 text-white">
+                <Radar className="h-4 w-4 text-[#EA580C]" />
+              </div>
+              <span className="font-display text-lg font-bold tracking-tight">LocalScout</span>
+            </div>
+
+            <nav className="hidden items-center gap-7 text-sm font-medium text-zinc-600 md:flex">
+              <a href="#how-it-works" className="hover:text-zinc-900">How It Works</a>
+              <a href="#roi" className="hover:text-zinc-900">Agency ROI</a>
+              <a href="#gap-tool" className="hover:text-zinc-900">Free Gap Checker</a>
+              <a href="#pricing" className="hover:text-zinc-900">Pricing</a>
+            </nav>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setCurrency(currency === 'INR' ? 'USD' : 'INR')}
+                className="rounded border border-zinc-200 px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:border-zinc-400"
+              >
+                {currency === 'INR' ? '₹ INR' : '$ USD'}
+              </button>
+              <button
+                onClick={() => setView('app')}
+                className="inline-flex items-center gap-2 rounded bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
+              >
+                Launch App
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Clean Hero Section */}
+        <section className="blueprint-grid border-b border-zinc-200">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+            <div className="max-w-3xl">
+              <div className="mb-5 inline-flex items-center gap-2 rounded border border-zinc-300 bg-white px-3 py-1 font-mono text-xs text-zinc-700">
+                <span className="h-2 w-2 rounded-full bg-[#EA580C]" />
+                BUILT FOR INDIAN WEB DESIGN AGENCIES & FREELANCERS
+              </div>
+              <h1 className="font-display text-4xl font-bold tracking-tight text-zinc-900 sm:text-6xl lg:leading-[1.06]">
+                Find the shop with no signboard.{' '}
+                <span className="text-[#1D4ED8]">Hang one in 4 seconds.</span>
+              </h1>
+              <p className="mt-6 max-w-2xl text-lg leading-relaxed text-zinc-600">
+                LocalScout scans Google Maps for high-rated local businesses without a real website, scores their buying intent from 0–100, and builds a live preview site you can send on WhatsApp in one click.
+              </p>
+              <div className="mt-9 flex flex-wrap items-center gap-4">
+                <button
+                  onClick={() => setView('app')}
+                  className="inline-flex items-center gap-2 rounded bg-zinc-900 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
+                >
+                  Open Live Lead Radar
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setFullscreenDemoLead(INITIAL_LEADS[0])}
+                  className="inline-flex items-center gap-2 rounded border border-zinc-300 bg-white px-6 py-3.5 text-sm font-semibold text-zinc-900 hover:border-zinc-900"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  See a 4-Second Demo Site
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3-Step Workflow Section */}
+        <section id="how-it-works" className="border-b border-zinc-200 py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
+              01 · HOW IT WORKS
+            </span>
+            <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
+              From raw Google Maps listing to closed client in 3 steps
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+              <div className="rounded-lg border border-zinc-200 bg-white p-6">
+                <div className="font-mono text-xs font-bold text-[#EA580C]">STEP 01</div>
+                <h3 className="mt-2 font-display text-xl font-bold">Scan & Score Gaps</h3>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+                  Filter any Indian city and niche. LocalScout isolates 4.5★+ businesses with no website, broken HTTP, or Instagram-only links and ranks them 0–100.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-zinc-200 bg-white p-6">
+                <div className="font-mono text-xs font-bold text-[#1D4ED8]">STEP 02</div>
+                <h3 className="mt-2 font-display text-xl font-bold">Auto-Generate 4s Preview</h3>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+                  Every prospect automatically gets a live, mobile-ready preview website pre-filled with their Google rating, services, and WhatsApp booking button.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-zinc-200 bg-white p-6">
+                <div className="font-mono text-xs font-bold text-emerald-600">STEP 03</div>
+                <h3 className="mt-2 font-display text-xl font-bold">Pitch & Track in CRM</h3>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+                  Send a pre-written English or Hinglish WhatsApp pitch with their preview link attached, and track every reply inside your Supabase-synced CRM.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ROI Calculator Section */}
+        <section id="roi" className="border-b border-zinc-200 bg-[#F4F5F7] py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+              <div className="lg:col-span-6">
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#EA580C]">
+                  02 · AGENCY MATH
+                </span>
+                <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
+                  One closed client pays for 3 years of Starter.
+                </h2>
+                <div className="mt-6 space-y-5">
+                  <div>
+                    <div className="flex justify-between font-mono text-xs">
+                      <span>LEADS MESSAGED / MONTH</span>
+                      <span className="font-bold">{monthlyPitches} leads</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="10"
+                      max="300"
+                      value={monthlyPitches}
+                      onChange={(e) => setMonthlyPitches(Number(e.target.value))}
+                      className="mt-2 w-full accent-[#1D4ED8]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between font-mono text-xs">
+                      <span>CLOSE RATE WITH DEMO LINK</span>
+                      <span className="font-bold">{closeRate}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="20"
+                      value={closeRate}
+                      onChange={(e) => setCloseRate(Number(e.target.value))}
+                      className="mt-2 w-full accent-[#1D4ED8]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between font-mono text-xs">
+                      <span>AVERAGE PROJECT FEE</span>
+                      <span className="font-bold">
+                        {currency === 'INR' ? `₹${avgDealValue.toLocaleString('en-IN')}` : `$${Math.round(avgDealValue / 40)}`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="5000"
+                      max="75000"
+                      step="1000"
+                      value={avgDealValue}
+                      onChange={(e) => setAvgDealValue(Number(e.target.value))}
+                      className="mt-2 w-full accent-[#1D4ED8]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-center rounded-lg border border-zinc-300 bg-white p-8 lg:col-span-6">
+                <div className="font-mono text-xs uppercase text-zinc-500">Projected Monthly Pipeline</div>
+                <div className="mt-2 font-display text-4xl font-bold text-zinc-900 sm:text-5xl">
+                  {currency === 'INR'
+                    ? `₹${estimatedRevenue.toLocaleString('en-IN')}`
+                    : `$${Math.round(estimatedRevenue / 40).toLocaleString('en-US')}`}
+                  <span className="text-lg font-normal text-zinc-500"> / mo</span>
+                </div>
+                <div className="mt-6 grid grid-cols-3 gap-4 border-t border-zinc-200 pt-5 font-mono">
+                  <div>
+                    <div className="text-[11px] text-zinc-500">DEALS WON</div>
+                    <div className="mt-1 text-lg font-bold">{dealsPerMonth}/mo</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-zinc-500">STARTER PLAN</div>
+                    <div className="mt-1 text-lg font-bold">{currency === 'INR' ? '₹499/mo' : '$9/mo'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-zinc-500">ROI MULTIPLE</div>
+                    <div className="mt-1 text-lg font-bold text-[#1D4ED8]">{roiMultiple}×</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Free Website Gap Checker */}
+        <section id="gap-tool" className="border-b border-zinc-200 py-16">
+          <div className="mx-auto max-w-4xl px-4 sm:px-6">
+            <div className="rounded-lg border border-zinc-300 bg-white p-6 sm:p-8">
+              <div className="flex items-center gap-2 font-mono text-xs font-semibold text-[#1D4ED8]">
+                <Globe className="h-4 w-4" />
+                FREE AGENCY TOOL · WEBSITE GAP CHECKER
+              </div>
+              <h3 className="mt-2 font-display text-2xl font-bold text-zinc-900">
+                Test any business link before pitching
+              </h3>
+              <form onSubmit={runFreeAudit} className="mt-4 flex flex-col gap-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={auditUrl}
+                  onChange={(e) => setAuditUrl(e.target.value)}
+                  placeholder="e.g. https://instagram.com/aaravinteriors or leave blank"
+                  className="flex-1 rounded border border-zinc-300 px-3.5 py-2.5 text-sm"
+                />
+                <button type="submit" className="rounded bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]">
+                  Run Gap Check
+                </button>
+              </form>
+              {auditResult && (
+                <div className="mt-4 rounded border border-zinc-200 bg-zinc-50 p-4">
+                  <div className="font-mono text-xs font-bold text-[#EA580C]">{auditResult.status}</div>
+                  <p className="mt-1 text-sm text-zinc-800">{auditResult.summary}</p>
+                  <p className="mt-1 font-mono text-xs text-zinc-600">Recommended Angle: {auditResult.pitchAngle}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Pricing Section */}
+        <section id="pricing" className="py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
+              03 · PRICING
+            </span>
+            <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
+              Start free. Upgrade when you scale outreach.
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
+              <div className="flex flex-col justify-between rounded-lg border border-zinc-300 bg-white p-6">
+                <div>
+                  <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Free</div>
+                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹0' : '$0'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
+                  <ul className="mt-6 space-y-2.5 text-sm">
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 20 gap-scored leads / month</li>
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 1-on-1 WhatsApp outreach & CRM</li>
+                    <li className="flex items-center gap-2 text-zinc-400"><X className="h-4 w-4" /> Unlimited 4s demo sites</li>
+                  </ul>
+                </div>
+                <button
+                  onClick={() => setView('app')}
+                  className="mt-8 w-full rounded border border-zinc-900 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-zinc-100"
+                >
+                  Start Free — Open App
+                </button>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-lg border-2 border-[#1D4ED8] bg-white p-6 shadow-sm">
+                <div>
+                  <div className="font-mono text-xs font-semibold uppercase text-[#1D4ED8]">Starter · Most Popular</div>
+                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹499' : '$9'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
+                  <ul className="mt-6 space-y-2.5 text-sm">
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 1,000 gap-scored leads / month</li>
+                    <li className="flex items-center gap-2 font-medium"><Check className="h-4 w-4 text-[#1D4ED8]" /> Unlimited 4-second demo sites</li>
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Supabase CRM & CSV export</li>
+                  </ul>
+                </div>
+                <button
+                  onClick={() => setView('app')}
+                  className="mt-8 w-full rounded bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+                >
+                  Try Starter Workspace
+                </button>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-lg border border-zinc-300 bg-white p-6">
+                <div>
+                  <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Business</div>
+                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹999' : '$19'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
+                  <ul className="mt-6 space-y-2.5 text-sm">
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 2,000 gap-scored leads / month</li>
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 2 agency team seats + shared CRM</li>
+                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Priority support</li>
+                  </ul>
+                </div>
+                <button
+                  onClick={() => setView('app')}
+                  className="mt-8 w-full rounded bg-zinc-900 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
+                >
+                  Open Business Workspace
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <footer className="border-t border-zinc-200 bg-[#F4F5F7] py-8">
+          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 text-xs text-zinc-500 sm:flex-row sm:items-center sm:px-6">
+            <div>
+              <span className="font-display font-bold text-zinc-900">LocalScout</span> · Built in India for web design agencies & freelancers.
+            </div>
+            <button onClick={() => setView('app')} className="font-semibold text-zinc-900 underline">
+              Launch App Workspace →
+            </button>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW 2: FOCUSED SAAS APP WORKSPACE (RADAR + 4S STUDIO + SUPABASE CRM)
+  // =========================================================================
   return (
-    <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-[#1D4ED8] selection:text-white">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
+    <div className="min-h-screen bg-[#F4F5F7] text-zinc-900 font-sans">
+      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded border border-zinc-900 bg-zinc-900 text-white">
-              <Radar className="h-4 w-4 text-[#EA580C]" />
-            </div>
-            <span className="font-display text-lg font-bold tracking-tight">LocalScout</span>
-            <span className="hidden rounded border border-zinc-200 bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 sm:inline-block">
-              LIVE · {leads.length} LEADS
+            <button
+              onClick={() => setView('landing')}
+              className="flex items-center gap-2.5 text-left"
+              title="Back to Landing Page"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded border border-zinc-900 bg-zinc-900 text-white">
+                <Radar className="h-4 w-4 text-[#EA580C]" />
+              </div>
+              <span className="font-display text-lg font-bold tracking-tight">LocalScout</span>
+            </button>
+
+            <span className="hidden items-center gap-1.5 rounded border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] text-zinc-600 md:inline-flex">
+              <Database className="h-3 w-3 text-emerald-600" />
+              {dbStatus}
             </span>
           </div>
 
-          {/* Command Mode Switcher */}
           <div className="flex items-center rounded-lg border border-zinc-200 bg-zinc-100 p-1 font-mono text-xs">
             <button
-              onClick={() => setActiveTab('workspace')}
+              onClick={() => setAppTab('radar')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
-                activeTab === 'workspace' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
+                appTab === 'radar' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
               }`}
             >
               <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
               <span>Radar & 4s Studio</span>
             </button>
             <button
-              onClick={() => setActiveTab('pipeline')}
+              onClick={() => setAppTab('crm')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
-                activeTab === 'pipeline' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
+                appTab === 'crm' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
               }`}
             >
               <Layers className="h-3.5 w-3.5 text-[#EA580C]" />
               <span>CRM ({leads.length})</span>
             </button>
-            <button
-              onClick={() => setActiveTab('tools')}
-              className={`hidden items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition sm:flex ${
-                activeTab === 'tools' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Calculator className="h-3.5 w-3.5 text-emerald-600" />
-              <span>ROI & Pricing</span>
-            </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => setCurrency(currency === 'INR' ? 'USD' : 'INR')}
-              className="rounded border border-zinc-200 px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:border-zinc-400"
-            >
-              {currency === 'INR' ? '₹ INR' : '$ USD'}
-            </button>
-          </div>
+          <button
+            onClick={() => setView('landing')}
+            className="rounded border border-zinc-300 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+          >
+            ← Home
+          </button>
         </div>
       </header>
 
-      {/* Compact Value Banner */}
-      <div className="blueprint-grid border-b border-zinc-200 bg-zinc-50/60">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 py-6 sm:px-6 lg:flex-row lg:items-center">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">
-              Find the shop with no signboard.{' '}
-              <span className="text-[#1D4ED8]">Hang one in 4 seconds.</span>
-            </h1>
-            <p className="mt-1 text-sm text-zinc-600">
-              Scan Google Maps for high-rated businesses without a website, score intent (0–100), and send a live preview link on WhatsApp.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-            <div className="rounded border border-zinc-200 bg-white px-3 py-2">
-              <span className="text-zinc-400">PITCHED:</span>{' '}
-              <strong className="text-zinc-900">{sentCount}/{leads.length}</strong>
-            </div>
-            <div className="rounded border border-zinc-200 bg-white px-3 py-2">
-              <span className="text-zinc-400">CLOSED:</span>{' '}
-              <strong className="text-emerald-600">{closedCount}</strong>
-            </div>
-            <button
-              onClick={() => setFullscreenDemoLead(activeLead)}
-              className="inline-flex items-center gap-1.5 rounded bg-zinc-900 px-4 py-2 font-sans text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Open Live Demo Link
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* TAB 1: UNIFIED RADAR + 4S STUDIO WORKSPACE */}
-      {activeTab === 'workspace' && (
-        <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-          {/* Territory Scanner Controls */}
+      {appTab === 'radar' && (
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+          {/* Territory Search Bar */}
           <div className="rounded-lg border border-zinc-300 bg-white p-3 shadow-sm">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
               <div className="md:col-span-4">
@@ -708,28 +1018,28 @@ export default function App() {
                   className="rounded border border-zinc-300 px-3 py-2 text-sm"
                 />
                 <button type="submit" className="rounded bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]">
-                  Generate 4s Demo
+                  Save & Generate 4s Demo
                 </button>
               </form>
             )}
           </div>
 
-          {/* Split Command Grid: Left = Radar & Leads, Right = Live Demo & WhatsApp Pitch */}
+          {/* Split Workspace */}
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* LEFT COLUMN: Radar + Selectable Lead Cards */}
+            {/* Left Column: Radar + Lead Cards */}
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-lg border border-zinc-300 bg-[#F4F5F7] p-4">
+              <div className="rounded-lg border border-zinc-300 bg-white p-4">
                 <div className="flex items-center justify-between pb-2.5">
                   <div className="flex items-center gap-1.5 font-mono text-xs text-zinc-700">
                     <MapPin className="h-3.5 w-3.5 text-[#1D4ED8]" />
                     <span>{selectedCity.toUpperCase()}</span>
                   </div>
-                  <span className="rounded border border-zinc-200 bg-white px-2 py-0.5 font-mono text-[10px] text-zinc-600">
+                  <span className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[10px] text-zinc-600">
                     {dataSource}
                   </span>
                 </div>
 
-                <div className="relative h-52 w-full overflow-hidden rounded border border-zinc-200 bg-white">
+                <div className="relative h-48 w-full overflow-hidden rounded border border-zinc-200 bg-[#F4F5F7]">
                   <svg className="h-full w-full" viewBox="0 0 600 300" fill="none">
                     <path d="M0 75H600M0 150H600M0 225H600M120 0V300M240 0V300M360 0V300M480 0V300" stroke="#E4E4E7" strokeWidth="1" />
                     <path d="M0 40C180 65 360 120 600 95" stroke="#CBD5E1" strokeWidth="4" />
@@ -758,7 +1068,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Quick Lead Selector List */}
               <div className="space-y-2.5">
                 {leads.map((lead) => {
                   const selected = lead.id === activeLead.id;
@@ -768,7 +1077,7 @@ export default function App() {
                       onClick={() => setActiveLeadId(lead.id)}
                       className={`cursor-pointer rounded-lg border p-3.5 transition ${
                         selected
-                          ? 'border-[#1D4ED8] bg-blue-50/40 shadow-sm'
+                          ? 'border-[#1D4ED8] bg-white ring-1 ring-[#1D4ED8]'
                           : 'border-zinc-200 bg-white hover:border-zinc-400'
                       }`}
                     >
@@ -791,7 +1100,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* RIGHT COLUMN: Live 4s Preview + Instant WhatsApp Pitch */}
+            {/* Right Column: Live 4s Preview + WhatsApp Pitch */}
             <div className="space-y-5 lg:col-span-7">
               <div className="overflow-hidden rounded-lg border border-zinc-300 bg-white shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-100 px-4 py-2.5">
@@ -801,7 +1110,7 @@ export default function App() {
                         key={key}
                         onClick={() => setDemoTheme(key)}
                         className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium ${
-                          demoTheme === key ? 'bg-zinc-900 text-white' : 'bg-white text-zinc-700 border border-zinc-300'
+                          demoTheme === key ? 'bg-zinc-900 text-white' : 'border border-zinc-300 bg-white text-zinc-700'
                         }`}
                       >
                         {theme.name}
@@ -834,7 +1143,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Live Interactive Website Frame */}
                 <div className="flex justify-center bg-zinc-200/60 p-4">
                   <div
                     className={`w-full rounded border border-zinc-300 p-6 transition-all duration-300 ${currentTheme.bg} ${currentTheme.text} ${
@@ -870,11 +1178,10 @@ export default function App() {
                 </div>
               </div>
 
-              {/* WhatsApp Pitch Card */}
               <div className="rounded-lg border border-zinc-300 bg-white p-5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-xs font-semibold uppercase text-zinc-600">
-                    INSTANT WHATSAPP PITCH · {activeLead.name.toUpperCase()}
+                    WHATSAPP PITCH · {activeLead.name.toUpperCase()}
                   </span>
                   <div className="flex rounded border border-zinc-200 p-0.5 font-mono text-xs">
                     <button
@@ -921,35 +1228,27 @@ export default function App() {
         </main>
       )}
 
-      {/* TAB 2: OUTREACH CRM & CSV EXPORT */}
-      {activeTab === 'pipeline' && (
-        <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      {appTab === 'crm' && (
+        <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h2 className="font-display text-2xl font-bold text-zinc-900">Outreach CRM Pipeline</h2>
-              <p className="text-sm text-zinc-600">Changes save automatically in your browser. Export anytime to CSV.</p>
+              <p className="text-sm text-zinc-600">
+                Status: <strong>{dbStatus}</strong>. Export anytime to CSV.
+              </p>
             </div>
-            <div className="flex gap-2.5">
-              <button
-                onClick={exportCsv}
-                className="inline-flex items-center gap-2 rounded bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-              >
-                <Download className="h-4 w-4" />
-                Export CSV ({leads.length})
-              </button>
-              <button
-                onClick={() => setLeads(INITIAL_LEADS)}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Reset Demo Data
-              </button>
-            </div>
+            <button
+              onClick={exportCsv}
+              className="inline-flex items-center gap-2 rounded bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+            >
+              <Download className="h-4 w-4" />
+              Export CSV ({leads.length})
+            </button>
           </div>
 
-          <div className="mt-6 overflow-x-auto rounded-lg border border-zinc-300">
+          <div className="mt-6 overflow-x-auto rounded-lg border border-zinc-300 bg-white">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-zinc-200 bg-[#F4F5F7] font-mono text-xs uppercase text-zinc-600">
+              <thead className="border-b border-zinc-200 bg-zinc-50 font-mono text-xs uppercase text-zinc-600">
                 <tr>
                   <th className="px-4 py-3">Business</th>
                   <th className="px-4 py-3">Gap Status</th>
@@ -958,7 +1257,7 @@ export default function App() {
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200 bg-white">
+              <tbody className="divide-y divide-zinc-200">
                 {leads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-zinc-50">
                     <td className="px-4 py-3.5">
@@ -982,7 +1281,7 @@ export default function App() {
                       <button
                         onClick={() => {
                           setActiveLeadId(lead.id);
-                          setActiveTab('workspace');
+                          setAppTab('radar');
                         }}
                         className="rounded border border-zinc-300 px-3 py-1 font-mono text-xs font-semibold text-zinc-800 hover:border-zinc-900"
                       >
@@ -999,157 +1298,6 @@ export default function App() {
                 ))}
               </tbody>
             </table>
-          </div>
-        </main>
-      )}
-
-      {/* TAB 3: ROI CALCULATOR, GAP CHECKER & PRICING */}
-      {activeTab === 'tools' && (
-        <main className="mx-auto max-w-7xl space-y-12 px-4 py-10 sm:px-6">
-          {/* ROI Calculator */}
-          <div className="grid grid-cols-1 gap-8 rounded-lg border border-zinc-300 bg-[#F4F5F7] p-6 sm:p-8 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              <span className="font-mono text-xs font-semibold uppercase text-[#EA580C]">
-                AGENCY UNIT ECONOMICS
-              </span>
-              <h2 className="mt-1 font-display text-2xl font-bold text-zinc-900">
-                One closed client pays for 3 years of Starter.
-              </h2>
-              <div className="mt-5 space-y-4">
-                <div>
-                  <div className="flex justify-between font-mono text-xs">
-                    <span>LEADS MESSAGED / MONTH</span>
-                    <span className="font-bold">{monthlyPitches} leads</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="10"
-                    max="300"
-                    value={monthlyPitches}
-                    onChange={(e) => setMonthlyPitches(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-[#1D4ED8]"
-                  />
-                </div>
-                <div>
-                  <div className="flex justify-between font-mono text-xs">
-                    <span>CLOSE RATE WITH DEMO LINK</span>
-                    <span className="font-bold">{closeRate}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="1"
-                    max="20"
-                    value={closeRate}
-                    onChange={(e) => setCloseRate(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-[#1D4ED8]"
-                  />
-                </div>
-                <div>
-                  <div className="flex justify-between font-mono text-xs">
-                    <span>AVERAGE PROJECT FEE</span>
-                    <span className="font-bold">
-                      {currency === 'INR' ? `₹${avgDealValue.toLocaleString('en-IN')}` : `$${Math.round(avgDealValue / 40)}`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="5000"
-                    max="75000"
-                    step="1000"
-                    value={avgDealValue}
-                    onChange={(e) => setAvgDealValue(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-[#1D4ED8]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col justify-center rounded-lg border border-zinc-300 bg-white p-6 lg:col-span-6">
-              <div className="font-mono text-xs uppercase text-zinc-500">Projected Monthly Revenue</div>
-              <div className="mt-2 font-display text-4xl font-bold text-zinc-900">
-                {currency === 'INR'
-                  ? `₹${estimatedRevenue.toLocaleString('en-IN')}`
-                  : `$${Math.round(estimatedRevenue / 40).toLocaleString('en-US')}`}
-                <span className="text-base font-normal text-zinc-500"> / mo</span>
-              </div>
-              <div className="mt-6 grid grid-cols-3 gap-4 border-t border-zinc-200 pt-4 font-mono">
-                <div>
-                  <div className="text-[11px] text-zinc-500">DEALS WON</div>
-                  <div className="mt-1 text-lg font-bold">{dealsPerMonth}/mo</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-500">STARTER PLAN</div>
-                  <div className="mt-1 text-lg font-bold">{currency === 'INR' ? '₹499/mo' : '$9/mo'}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-500">ROI MULTIPLE</div>
-                  <div className="mt-1 text-lg font-bold text-[#1D4ED8]">{roiMultiple}×</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Free Website Gap Checker */}
-          <div className="rounded-lg border border-zinc-300 bg-white p-6 sm:p-8">
-            <div className="flex items-center gap-2 font-mono text-xs font-semibold text-[#1D4ED8]">
-              <Globe className="h-4 w-4" />
-              FREE WEBSITE GAP CHECKER
-            </div>
-            <h3 className="mt-1 font-display text-xl font-bold text-zinc-900">
-              Test any Google Maps link before pitching
-            </h3>
-            <form onSubmit={runFreeAudit} className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <input
-                type="text"
-                value={auditUrl}
-                onChange={(e) => setAuditUrl(e.target.value)}
-                placeholder="e.g. https://instagram.com/aaravinteriors or leave blank"
-                className="flex-1 rounded border border-zinc-300 px-3.5 py-2 text-sm"
-              />
-              <button type="submit" className="rounded bg-zinc-900 px-5 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]">
-                Run Gap Check
-              </button>
-            </form>
-            {auditResult && (
-              <div className="mt-4 rounded border border-zinc-200 bg-zinc-50 p-4">
-                <div className="font-mono text-xs font-bold text-[#EA580C]">{auditResult.status}</div>
-                <p className="mt-1 text-sm text-zinc-800">{auditResult.summary}</p>
-                <p className="mt-1 font-mono text-xs text-zinc-600">Pitch Angle: {auditResult.pitchAngle}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Pricing Plans */}
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-            <div className="rounded-lg border border-zinc-300 bg-white p-6">
-              <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Free</div>
-              <div className="mt-2 font-display text-3xl font-bold">{currency === 'INR' ? '₹0' : '$0'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-              <ul className="mt-5 space-y-2 text-sm">
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 20 gap-scored leads / month</li>
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 1-on-1 WhatsApp outreach & CRM</li>
-                <li className="flex items-center gap-2 text-zinc-400"><X className="h-4 w-4" /> Unlimited 4s demo links</li>
-              </ul>
-            </div>
-
-            <div className="rounded-lg border-2 border-[#1D4ED8] bg-white p-6 shadow-sm">
-              <div className="font-mono text-xs font-semibold uppercase text-[#1D4ED8]">Starter · Most Popular</div>
-              <div className="mt-2 font-display text-3xl font-bold">{currency === 'INR' ? '₹499' : '$9'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-              <ul className="mt-5 space-y-2 text-sm">
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 1,000 gap-scored leads / month</li>
-                <li className="flex items-center gap-2 font-medium"><Check className="h-4 w-4 text-[#1D4ED8]" /> Unlimited 4-second demo sites</li>
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> CSV export & SSL gap verification</li>
-              </ul>
-            </div>
-
-            <div className="rounded-lg border border-zinc-300 bg-white p-6">
-              <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Business</div>
-              <div className="mt-2 font-display text-3xl font-bold">{currency === 'INR' ? '₹999' : '$19'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-              <ul className="mt-5 space-y-2 text-sm">
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 2,000 gap-scored leads / month</li>
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Bulk campaign stepper & 2 team seats</li>
-                <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Priority support</li>
-              </ul>
-            </div>
           </div>
         </main>
       )}
