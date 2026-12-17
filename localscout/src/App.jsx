@@ -20,13 +20,19 @@ import {
   CheckCircle2,
   Download,
   Layers,
-  Database
+  Database,
+  User,
+  LogOut
 } from 'lucide-react';
 import {
   isSupabaseConfigured,
   fetchLeadsFromSupabase,
   upsertLeadsToSupabase,
-  updateLeadStageInSupabase
+  updateLeadStageInSupabase,
+  signUpWithSupabase,
+  signInWithSupabase,
+  getSavedUser,
+  signOutSupabase
 } from './lib/supabase.js';
 
 const INITIAL_LEADS = [
@@ -287,9 +293,18 @@ function StandaloneDemoSite({ lead, themeKey, onExit }) {
 }
 
 export default function App() {
-  // 'landing' = Public startup homepage | 'app' = Clean SaaS workspace
   const [view, setView] = useState('landing');
   const [appTab, setAppTab] = useState('radar');
+
+  // Auth State
+  const [user, setUser] = useState(() => getSavedUser());
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState('signup');
+  const [authName, setAuthName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   const [selectedCity, setSelectedCity] = useState('Greater Noida');
   const [selectedNiche, setSelectedNiche] = useState('Interior Designers');
@@ -322,7 +337,6 @@ export default function App() {
   const [newBizArea, setNewBizArea] = useState('');
   const [newBizPhone, setNewBizPhone] = useState('');
 
-  // Landing page ROI & Gap checker state
   const [monthlyPitches, setMonthlyPitches] = useState(45);
   const [closeRate, setCloseRate] = useState(6);
   const [avgDealValue, setAvgDealValue] = useState(18000);
@@ -330,7 +344,35 @@ export default function App() {
   const [auditUrl, setAuditUrl] = useState('');
   const [auditResult, setAuditResult] = useState(null);
 
-  // Sync from Supabase on initial load if configured
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const result =
+        authMode === 'signup'
+          ? await signUpWithSupabase({ email: authEmail, password: authPassword, fullName: authName })
+          : await signInWithSupabase({ email: authEmail, password: authPassword });
+
+      setUser(result.user);
+      setShowAuthModal(false);
+      setAuthName('');
+      setAuthEmail('');
+      setAuthPassword('');
+      setView('app');
+    } catch (err) {
+      setAuthError(err.message || 'Authentication failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    signOutSupabase();
+    setUser(null);
+    setView('landing');
+  };
+
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     fetchLeadsFromSupabase()
@@ -568,6 +610,124 @@ export default function App() {
   const roiMultiple = Math.max(1, Math.round(estimatedRevenue / planCost));
   const currentTheme = DEMO_THEMES[demoTheme];
 
+  const authModal = showAuthModal ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-display text-xl font-bold text-zinc-900">
+              {authMode === 'signup' ? 'Create your LocalScout account' : 'Welcome back'}
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              {isSupabaseConfigured ? 'Synced with Supabase Auth' : 'Local account mode'}
+            </p>
+          </div>
+          <button
+            onClick={() => setShowAuthModal(false)}
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3.5">
+          {authMode === 'signup' && (
+            <div>
+              <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">
+                Full Name / Agency Name
+              </label>
+              <input
+                type="text"
+                required
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+                placeholder="e.g. Krishna Mishra"
+                className="mt-1 w-full rounded border border-zinc-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">
+              Email Address
+            </label>
+            <input
+              type="email"
+              required
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="you@agency.com"
+              className="mt-1 w-full rounded border border-zinc-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">
+              Password
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="At least 6 characters"
+              className="mt-1 w-full rounded border border-zinc-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+
+          {authError && (
+            <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {authError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={authLoading}
+            className="w-full rounded bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+          >
+            {authLoading
+              ? 'Please wait...'
+              : authMode === 'signup'
+              ? 'Create Free Account'
+              : 'Log In to Workspace'}
+          </button>
+        </form>
+
+        <div className="mt-4 text-center text-xs text-zinc-600">
+          {authMode === 'signup' ? (
+            <>
+              Already have an account?{' '}
+              <button
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError('');
+                }}
+                className="font-semibold text-[#1D4ED8] hover:underline"
+              >
+                Log in
+              </button>
+            </>
+          ) : (
+            <>
+              New to LocalScout?{' '}
+              <button
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthError('');
+                }}
+                className="font-semibold text-[#1D4ED8] hover:underline"
+              >
+                Create free account
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   // =========================================================================
   // VIEW 1: CLEAN PUBLIC STARTUP LANDING PAGE
   // =========================================================================
@@ -590,25 +750,49 @@ export default function App() {
               <a href="#pricing" className="hover:text-zinc-900">Pricing</a>
             </nav>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 onClick={() => setCurrency(currency === 'INR' ? 'USD' : 'INR')}
                 className="rounded border border-zinc-200 px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:border-zinc-400"
               >
                 {currency === 'INR' ? '₹ INR' : '$ USD'}
               </button>
-              <button
-                onClick={() => setView('app')}
-                className="inline-flex items-center gap-2 rounded bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
-              >
-                Launch App
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+
+              {user ? (
+                <button
+                  onClick={() => setView('app')}
+                  className="inline-flex items-center gap-1.5 rounded bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  <User className="h-3.5 w-3.5" />
+                  {user.fullName}
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => {
+                      setAuthMode('login');
+                      setShowAuthModal(true);
+                    }}
+                    className="rounded border border-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
+                  >
+                    Log In
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAuthMode('signup');
+                      setShowAuthModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800"
+                  >
+                    Sign Up Free
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </header>
 
-        {/* Clean Hero Section */}
         <section className="blueprint-grid border-b border-zinc-200">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
             <div className="max-w-3xl">
@@ -643,7 +827,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* 3-Step Workflow Section */}
         <section id="how-it-works" className="border-b border-zinc-200 py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
@@ -681,7 +864,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* ROI Calculator Section */}
         <section id="roi" className="border-b border-zinc-200 bg-[#F4F5F7] py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
@@ -768,7 +950,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* Free Website Gap Checker */}
         <section id="gap-tool" className="border-b border-zinc-200 py-16">
           <div className="mx-auto max-w-4xl px-4 sm:px-6">
             <div className="rounded-lg border border-zinc-300 bg-white p-6 sm:p-8">
@@ -802,7 +983,6 @@ export default function App() {
           </div>
         </section>
 
-        {/* Pricing Section */}
         <section id="pricing" className="py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
@@ -824,10 +1004,13 @@ export default function App() {
                   </ul>
                 </div>
                 <button
-                  onClick={() => setView('app')}
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setShowAuthModal(true);
+                  }}
                   className="mt-8 w-full rounded border border-zinc-900 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-zinc-100"
                 >
-                  Start Free — Open App
+                  Sign Up Free
                 </button>
               </div>
 
@@ -880,6 +1063,8 @@ export default function App() {
             </button>
           </div>
         </footer>
+
+        {authModal}
       </div>
     );
   }
@@ -930,18 +1115,33 @@ export default function App() {
             </button>
           </div>
 
-          <button
-            onClick={() => setView('landing')}
-            className="rounded border border-zinc-300 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-          >
-            ← Home
-          </button>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 rounded border border-zinc-300 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                title={`Logged in as ${user.email}`}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setAuthMode('signup');
+                  setShowAuthModal(true);
+                }}
+                className="rounded bg-zinc-900 px-3 py-1.5 font-mono text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+              >
+                Sign Up
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
       {appTab === 'radar' && (
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-          {/* Territory Search Bar */}
           <div className="rounded-lg border border-zinc-300 bg-white p-3 shadow-sm">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
               <div className="md:col-span-4">
@@ -1024,9 +1224,7 @@ export default function App() {
             )}
           </div>
 
-          {/* Split Workspace */}
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Left Column: Radar + Lead Cards */}
             <div className="space-y-4 lg:col-span-5">
               <div className="rounded-lg border border-zinc-300 bg-white p-4">
                 <div className="flex items-center justify-between pb-2.5">
@@ -1100,7 +1298,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Column: Live 4s Preview + WhatsApp Pitch */}
             <div className="space-y-5 lg:col-span-7">
               <div className="overflow-hidden rounded-lg border border-zinc-300 bg-white shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-100 px-4 py-2.5">
@@ -1301,6 +1498,8 @@ export default function App() {
           </div>
         </main>
       )}
+
+      {authModal}
     </div>
   );
 }
