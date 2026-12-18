@@ -26,6 +26,32 @@ function calculateOpportunityScore(rating, reviews, status) {
   return Math.min(99, score);
 }
 
+async function fetchPlacesBatch({ textQuery, apiKey, maxCount = 20, pageToken = null }) {
+  const body = {
+    textQuery,
+    pageSize: Math.min(20, maxCount),
+    languageCode: 'en'
+  };
+  if (pageToken) body.pageToken = pageToken;
+
+  const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': apiKey,
+      'X-Goog-FieldMask':
+        'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,nextPageToken'
+    },
+    body: JSON.stringify(body)
+  });
+
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.error?.message || `Google Places API error (${response.status})`);
+  }
+  return data;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -34,7 +60,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { city = '', niche = '', includeAll = false } = req.body || {};
+  const { city = '', niche = '', targetCount = 20, includeAll = false } = req.body || {};
   const apiKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
 
   if (!apiKey) {
@@ -53,33 +79,50 @@ export default async function handler(req, res) {
     });
   }
 
+  const desiredTotal = Math.min(100, Math.max(10, Number(targetCount) || 20));
+  const seenIds = new Set();
+  const rawPlaces = [];
+
   try {
-    const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber'
-      },
-      body: JSON.stringify({
-        textQuery: `${niche.trim()} in ${city.trim()}`,
-        pageSize: 20,
-        languageCode: 'en'
-      })
-    });
+    // Queries used to bypass Google's 60-result per-query ceiling when user picks 100
+    const queries =
+      desiredTotal > 60
+        ? [
+            `${niche.trim()} in ${city.trim()}`,
+            `best ${niche.trim()} in ${city.trim()}`,
+            `top rated ${niche.trim()} in ${city.trim()}`
+          ]
+        : [`${niche.trim()} in ${city.trim()}`];
 
-    const data = await response.json();
+    for (const q of queries) {
+      if (rawPlaces.length >= desiredTotal) break;
 
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: data.error?.message || 'Google Places API returned an error.',
-        live: false,
-        leads: []
-      });
+      let nextToken = null;
+      let page = 0;
+
+      while (page < 3 && rawPlaces.length < desiredTotal) {
+        const remaining = desiredTotal - rawPlaces.length;
+        const data = await fetchPlacesBatch({
+          textQuery: q,
+          apiKey,
+          maxCount: remaining,
+          pageToken: nextToken
+        });
+
+        const places = data.places || [];
+        for (const p of places) {
+          if (p.id && !seenIds.has(p.id)) {
+            seenIds.add(p.id);
+            rawPlaces.push(p);
+          }
+        }
+
+        nextToken = data.nextPageToken || null;
+        page += 1;
+        if (!nextToken) break;
+      }
     }
 
-    const rawPlaces = data.places || [];
     const leads = rawPlaces
       .map((place) => {
         const rawUrl = (place.websiteUri || '').trim();
@@ -139,6 +182,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       source: 'Live Google Places API (New)',
       live: true,
+      targetCount: desiredTotal,
       totalScanned: rawPlaces.length,
       leads
     });
