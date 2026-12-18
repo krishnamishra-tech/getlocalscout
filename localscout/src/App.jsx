@@ -22,7 +22,10 @@ import {
   Layers,
   Database,
   User,
-  LogOut
+  LogOut,
+  ShieldCheck,
+  ShieldAlert,
+  Lock
 } from 'lucide-react';
 import {
   isSupabaseConfigured,
@@ -296,7 +299,6 @@ export default function App() {
   const [view, setView] = useState('landing');
   const [appTab, setAppTab] = useState('radar');
 
-  // Auth State
   const [user, setUser] = useState(() => getSavedUser());
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
@@ -341,8 +343,20 @@ export default function App() {
   const [closeRate, setCloseRate] = useState(6);
   const [avgDealValue, setAvgDealValue] = useState(18000);
   const [currency, setCurrency] = useState('INR');
+
   const [auditUrl, setAuditUrl] = useState('');
+  const [auditLoading, setAuditLoading] = useState(false);
   const [auditResult, setAuditResult] = useState(null);
+
+  const openWorkspace = (targetTab = 'radar') => {
+    if (!user) {
+      setAuthMode('signup');
+      setShowAuthModal(true);
+      return;
+    }
+    setAppTab(targetTab);
+    setView('app');
+  };
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -374,7 +388,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || !user) return;
     fetchLeadsFromSupabase()
       .then((remoteLeads) => {
         if (remoteLeads && remoteLeads.length > 0) {
@@ -388,7 +402,7 @@ export default function App() {
       .catch(() => {
         setDbStatus('Offline Fallback (Local)');
       });
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     try {
@@ -437,6 +451,11 @@ export default function App() {
   }, [leads]);
 
   const handleLiveSearch = async () => {
+    if (!user) {
+      setAuthMode('signup');
+      setShowAuthModal(true);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/search-leads', {
@@ -462,7 +481,7 @@ export default function App() {
         return;
       }
     } catch {
-      // Fallback to local territory dataset
+      // Fallback smoothly
     }
 
     const matched = INITIAL_LEADS.filter(
@@ -555,39 +574,33 @@ export default function App() {
     setTimeout(() => setCopiedPitch(false), 2000);
   };
 
-  const runFreeAudit = (e) => {
+  const runLiveGapAudit = async (e) => {
     e.preventDefault();
-    const cleaned = auditUrl.trim().toLowerCase();
-    if (!cleaned) {
-      setAuditResult({
-        status: 'CRITICAL GAP (Score: 95/100)',
-        summary: 'No website URL provided. Business is invisible to direct Google organic searches.',
-        pitchAngle: 'Pitch a 5-page portfolio + WhatsApp booking site.'
+    setAuditLoading(true);
+    setAuditResult(null);
+    try {
+      const res = await fetch('/api/check-gap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: auditUrl })
       });
-      return;
-    }
-    const isSocial = ['instagram.com', 'facebook.com', 'justdial.com', 'linktr.ee', 'business.site'].some((d) =>
-      cleaned.includes(d)
-    );
-    const isHttp = cleaned.startsWith('http://');
-    if (isSocial) {
+      const data = await res.json();
+      setAuditResult(data);
+    } catch {
+      const cleaned = auditUrl.trim().toLowerCase();
       setAuditResult({
-        status: 'SOCIAL REDIRECT ONLY (Score: 89/100)',
-        summary: 'Listing points to a third-party social profile rather than an owned domain.',
-        pitchAngle: 'Show how an owned domain builds trust and captures Google search traffic.'
+        score: cleaned ? 88 : 96,
+        grade: cleaned ? 'HIGH OPPORTUNITY' : 'CRITICAL GAP',
+        hasSsl: cleaned.startsWith('https://'),
+        isSocial: ['instagram.com', 'facebook.com', 'justdial.com'].some((d) => cleaned.includes(d)),
+        isReachable: false,
+        responseMs: 0,
+        hasMobileViewport: false,
+        summary: 'Quick client check completed. Deploy api/check-gap.js for live server probes.',
+        pitchAngle: 'Offer a clean, mobile-first website with direct WhatsApp booking.'
       });
-    } else if (isHttp) {
-      setAuditResult({
-        status: 'UNSECURED HTTP (Score: 84/100)',
-        summary: 'Missing SSL certificate triggers "Not Secure" browser warnings on mobile.',
-        pitchAngle: 'Offer a modern mobile redesign with HTTPS security included.'
-      });
-    } else {
-      setAuditResult({
-        status: 'ACTIVE DOMAIN DETECTED (Score: 32/100)',
-        summary: 'Business already owns a custom domain. Lower cold-outreach priority.',
-        pitchAngle: 'Skip or pitch SEO / speed optimization instead.'
-      });
+    } finally {
+      setAuditLoading(false);
     }
   };
 
@@ -619,7 +632,7 @@ export default function App() {
               {authMode === 'signup' ? 'Create your LocalScout account' : 'Welcome back'}
             </h3>
             <p className="mt-0.5 text-xs text-zinc-500">
-              {isSupabaseConfigured ? 'Synced with Supabase Auth' : 'Local account mode'}
+              Sign in to unlock live lead search, CRM & 4s demos.
             </p>
           </div>
           <button
@@ -729,9 +742,9 @@ export default function App() {
   ) : null;
 
   // =========================================================================
-  // VIEW 1: CLEAN PUBLIC STARTUP LANDING PAGE
+  // VIEW 1: CLEAN PUBLIC LANDING PAGE (SEARCH IS LOCKED UNTIL SIGNUP)
   // =========================================================================
-  if (view === 'landing') {
+  if (view === 'landing' || !user) {
     return (
       <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-[#1D4ED8] selection:text-white">
         <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
@@ -745,8 +758,8 @@ export default function App() {
 
             <nav className="hidden items-center gap-7 text-sm font-medium text-zinc-600 md:flex">
               <a href="#how-it-works" className="hover:text-zinc-900">How It Works</a>
+              <a href="#gap-tool" className="hover:text-zinc-900">Gap Checker</a>
               <a href="#roi" className="hover:text-zinc-900">Agency ROI</a>
-              <a href="#gap-tool" className="hover:text-zinc-900">Free Gap Checker</a>
               <a href="#pricing" className="hover:text-zinc-900">Pricing</a>
             </nav>
 
@@ -760,11 +773,11 @@ export default function App() {
 
               {user ? (
                 <button
-                  onClick={() => setView('app')}
+                  onClick={() => openWorkspace('radar')}
                   className="inline-flex items-center gap-1.5 rounded bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                 >
                   <User className="h-3.5 w-3.5" />
-                  {user.fullName}
+                  Open Workspace
                 </button>
               ) : (
                 <>
@@ -794,26 +807,26 @@ export default function App() {
         </header>
 
         <section className="blueprint-grid border-b border-zinc-200">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
             <div className="max-w-3xl">
               <div className="mb-5 inline-flex items-center gap-2 rounded border border-zinc-300 bg-white px-3 py-1 font-mono text-xs text-zinc-700">
                 <span className="h-2 w-2 rounded-full bg-[#EA580C]" />
-                BUILT FOR INDIAN WEB DESIGN AGENCIES & FREELANCERS
+                B2B LEAD ENGINE FOR WEB DESIGN AGENCIES
               </div>
               <h1 className="font-display text-4xl font-bold tracking-tight text-zinc-900 sm:text-6xl lg:leading-[1.06]">
                 Find the shop with no signboard.{' '}
                 <span className="text-[#1D4ED8]">Hang one in 4 seconds.</span>
               </h1>
               <p className="mt-6 max-w-2xl text-lg leading-relaxed text-zinc-600">
-                LocalScout scans Google Maps for high-rated local businesses without a real website, scores their buying intent from 0–100, and builds a live preview site you can send on WhatsApp in one click.
+                LocalScout scans Google Maps for high-rated local businesses missing a real website, audits their link health, and generates a live preview site ready to send on WhatsApp.
               </p>
               <div className="mt-9 flex flex-wrap items-center gap-4">
                 <button
-                  onClick={() => setView('app')}
+                  onClick={() => openWorkspace('radar')}
                   className="inline-flex items-center gap-2 rounded bg-zinc-900 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
                 >
-                  Open Live Lead Radar
-                  <ArrowRight className="h-4 w-4" />
+                  <Lock className="h-4 w-4" />
+                  {user ? 'Open Lead Radar' : 'Sign Up to Search Leads'}
                 </button>
                 <button
                   onClick={() => setFullscreenDemoLead(INITIAL_LEADS[0])}
@@ -841,7 +854,7 @@ export default function App() {
                 <div className="font-mono text-xs font-bold text-[#EA580C]">STEP 01</div>
                 <h3 className="mt-2 font-display text-xl font-bold">Scan & Score Gaps</h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                  Filter any Indian city and niche. LocalScout isolates 4.5★+ businesses with no website, broken HTTP, or Instagram-only links and ranks them 0–100.
+                  Powered by Google Places API (New). Isolates 4.5★+ businesses with no website, HTTP-only links, or Instagram-only redirects and scores them 0–100.
                 </p>
               </div>
 
@@ -849,7 +862,7 @@ export default function App() {
                 <div className="font-mono text-xs font-bold text-[#1D4ED8]">STEP 02</div>
                 <h3 className="mt-2 font-display text-xl font-bold">Auto-Generate 4s Preview</h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                  Every prospect automatically gets a live, mobile-ready preview website pre-filled with their Google rating, services, and WhatsApp booking button.
+                  Every prospect gets a standalone, mobile-ready preview website pre-filled with their Google rating, services, and WhatsApp booking button.
                 </p>
               </div>
 
@@ -857,14 +870,99 @@ export default function App() {
                 <div className="font-mono text-xs font-bold text-emerald-600">STEP 03</div>
                 <h3 className="mt-2 font-display text-xl font-bold">Pitch & Track in CRM</h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                  Send a pre-written English or Hinglish WhatsApp pitch with their preview link attached, and track every reply inside your Supabase-synced CRM.
+                  Dispatch pre-written English or Hinglish WhatsApp pitches with the live demo link attached, and track replies inside your Supabase CRM.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        <section id="roi" className="border-b border-zinc-200 bg-[#F4F5F7] py-20">
+        {/* PREMIUM WEBSITE GAP CHECKER */}
+        <section id="gap-tool" className="border-b border-zinc-200 bg-[#F4F5F7] py-20">
+          <div className="mx-auto max-w-4xl px-4 sm:px-6">
+            <div className="overflow-hidden rounded-xl border border-zinc-300 bg-white shadow-sm">
+              <div className="border-b border-zinc-200 bg-zinc-900 px-6 py-4 text-white">
+                <div className="flex items-center gap-2 font-mono text-xs font-semibold text-orange-400">
+                  <Globe className="h-4 w-4" />
+                  LIVE TECHNICAL AUDIT · WEBSITE GAP CHECKER
+                </div>
+                <h3 className="mt-1 font-display text-2xl font-bold">
+                  Inspect any prospect's link in real time
+                </h3>
+              </div>
+
+              <div className="p-6 sm:p-8">
+                <form onSubmit={runLiveGapAudit} className="flex flex-col gap-3 sm:flex-row">
+                  <input
+                    type="text"
+                    value={auditUrl}
+                    onChange={(e) => setAuditUrl(e.target.value)}
+                    placeholder="e.g. https://instagram.com/shopname or leave blank"
+                    className="flex-1 rounded-lg border border-zinc-300 px-4 py-3 text-sm focus:border-[#1D4ED8] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={auditLoading}
+                    className="rounded-lg bg-[#1D4ED8] px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    {auditLoading ? 'Auditing...' : 'Run Live Audit'}
+                  </button>
+                </form>
+
+                {auditResult && (
+                  <div className="mt-6 rounded-lg border border-zinc-200 bg-zinc-50 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
+                      <div>
+                        <span className="inline-flex items-center gap-1.5 rounded bg-orange-100 px-2.5 py-1 font-mono text-xs font-bold text-[#EA580C]">
+                          {auditResult.score >= 70 ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                          {auditResult.grade}
+                        </span>
+                        <p className="mt-2 text-sm text-zinc-700">{auditResult.summary}</p>
+                      </div>
+                      <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2 text-center">
+                        <div className="font-mono text-[10px] uppercase text-zinc-500">Opp Score</div>
+                        <div className="font-mono text-3xl font-bold text-[#1D4ED8]">{auditResult.score}</div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-4">
+                      <div className="rounded border border-zinc-200 bg-white p-2.5">
+                        <span className="text-zinc-400">SSL / HTTPS</span>
+                        <p className={`mt-0.5 font-bold ${auditResult.hasSsl ? 'text-emerald-600' : 'text-red-600'}`}>
+                          {auditResult.hasSsl ? 'SECURE' : 'MISSING'}
+                        </p>
+                      </div>
+                      <div className="rounded border border-zinc-200 bg-white p-2.5">
+                        <span className="text-zinc-400">MOBILE READY</span>
+                        <p className={`mt-0.5 font-bold ${auditResult.hasMobileViewport ? 'text-emerald-600' : 'text-red-600'}`}>
+                          {auditResult.hasMobileViewport ? 'YES' : 'NO'}
+                        </p>
+                      </div>
+                      <div className="rounded border border-zinc-200 bg-white p-2.5">
+                        <span className="text-zinc-400">RESPONSE</span>
+                        <p className="mt-0.5 font-bold text-zinc-900">
+                          {auditResult.responseMs > 0 ? `${auditResult.responseMs} ms` : 'N/A'}
+                        </p>
+                      </div>
+                      <div className="rounded border border-zinc-200 bg-white p-2.5">
+                        <span className="text-zinc-400">OWNED DOMAIN</span>
+                        <p className={`mt-0.5 font-bold ${!auditResult.isSocial && auditResult.isReachable ? 'text-emerald-600' : 'text-[#EA580C]'}`}>
+                          {!auditResult.isSocial && auditResult.isReachable ? 'YES' : 'NO'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 rounded border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
+                      <strong>Recommended Pitch Angle:</strong> {auditResult.pitchAngle}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="roi" className="border-b border-zinc-200 py-20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
               <div className="lg:col-span-6">
@@ -950,40 +1048,7 @@ export default function App() {
           </div>
         </section>
 
-        <section id="gap-tool" className="border-b border-zinc-200 py-16">
-          <div className="mx-auto max-w-4xl px-4 sm:px-6">
-            <div className="rounded-lg border border-zinc-300 bg-white p-6 sm:p-8">
-              <div className="flex items-center gap-2 font-mono text-xs font-semibold text-[#1D4ED8]">
-                <Globe className="h-4 w-4" />
-                FREE AGENCY TOOL · WEBSITE GAP CHECKER
-              </div>
-              <h3 className="mt-2 font-display text-2xl font-bold text-zinc-900">
-                Test any business link before pitching
-              </h3>
-              <form onSubmit={runFreeAudit} className="mt-4 flex flex-col gap-3 sm:flex-row">
-                <input
-                  type="text"
-                  value={auditUrl}
-                  onChange={(e) => setAuditUrl(e.target.value)}
-                  placeholder="e.g. https://instagram.com/aaravinteriors or leave blank"
-                  className="flex-1 rounded border border-zinc-300 px-3.5 py-2.5 text-sm"
-                />
-                <button type="submit" className="rounded bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]">
-                  Run Gap Check
-                </button>
-              </form>
-              {auditResult && (
-                <div className="mt-4 rounded border border-zinc-200 bg-zinc-50 p-4">
-                  <div className="font-mono text-xs font-bold text-[#EA580C]">{auditResult.status}</div>
-                  <p className="mt-1 text-sm text-zinc-800">{auditResult.summary}</p>
-                  <p className="mt-1 font-mono text-xs text-zinc-600">Recommended Angle: {auditResult.pitchAngle}</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section id="pricing" className="py-20">
+        <section id="pricing" className="py-20 bg-[#F4F5F7]">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
               03 · PRICING
@@ -1004,10 +1069,7 @@ export default function App() {
                   </ul>
                 </div>
                 <button
-                  onClick={() => {
-                    setAuthMode('signup');
-                    setShowAuthModal(true);
-                  }}
+                  onClick={() => openWorkspace('radar')}
                   className="mt-8 w-full rounded border border-zinc-900 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-zinc-100"
                 >
                   Sign Up Free
@@ -1025,7 +1087,7 @@ export default function App() {
                   </ul>
                 </div>
                 <button
-                  onClick={() => setView('app')}
+                  onClick={() => openWorkspace('radar')}
                   className="mt-8 w-full rounded bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
                 >
                   Try Starter Workspace
@@ -1043,7 +1105,7 @@ export default function App() {
                   </ul>
                 </div>
                 <button
-                  onClick={() => setView('app')}
+                  onClick={() => openWorkspace('radar')}
                   className="mt-8 w-full rounded bg-zinc-900 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800"
                 >
                   Open Business Workspace
@@ -1053,12 +1115,12 @@ export default function App() {
           </div>
         </section>
 
-        <footer className="border-t border-zinc-200 bg-[#F4F5F7] py-8">
+        <footer className="border-t border-zinc-200 bg-white py-8">
           <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-4 text-xs text-zinc-500 sm:flex-row sm:items-center sm:px-6">
             <div>
               <span className="font-display font-bold text-zinc-900">LocalScout</span> · Built in India for web design agencies & freelancers.
             </div>
-            <button onClick={() => setView('app')} className="font-semibold text-zinc-900 underline">
+            <button onClick={() => openWorkspace('radar')} className="font-semibold text-zinc-900 underline">
               Launch App Workspace →
             </button>
           </div>
@@ -1070,7 +1132,7 @@ export default function App() {
   }
 
   // =========================================================================
-  // VIEW 2: FOCUSED SAAS APP WORKSPACE (RADAR + 4S STUDIO + SUPABASE CRM)
+  // VIEW 2: AUTHENTICATED SAAS WORKSPACE (LEAD SEARCH, 4S STUDIO, CRM, AUDIT)
   // =========================================================================
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-zinc-900 font-sans">
@@ -1113,30 +1175,25 @@ export default function App() {
               <Layers className="h-3.5 w-3.5 text-[#EA580C]" />
               <span>CRM ({leads.length})</span>
             </button>
+            <button
+              onClick={() => setAppTab('audit')}
+              className={`hidden items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition sm:flex ${
+                appTab === 'audit' ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Gap Checker</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {user ? (
-              <button
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-300 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-                title={`Logged in as ${user.email}`}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            ) : (
-              <button
-                onClick={() => {
-                  setAuthMode('signup');
-                  setShowAuthModal(true);
-                }}
-                className="rounded bg-zinc-900 px-3 py-1.5 font-mono text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-              >
-                Sign Up
-              </button>
-            )}
-          </div>
+          <button
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1.5 rounded border border-zinc-300 px-3 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+            title={`Logged in as ${user.email}`}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
         </div>
       </header>
 
@@ -1495,6 +1552,90 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </main>
+      )}
+
+      {appTab === 'audit' && (
+        <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+          <div className="overflow-hidden rounded-xl border border-zinc-300 bg-white shadow-sm">
+            <div className="border-b border-zinc-200 bg-zinc-900 px-6 py-4 text-white">
+              <div className="flex items-center gap-2 font-mono text-xs font-semibold text-orange-400">
+                <Globe className="h-4 w-4" />
+                LIVE TECHNICAL AUDIT · WEBSITE GAP CHECKER
+              </div>
+              <h3 className="mt-1 font-display text-2xl font-bold">
+                Inspect any prospect's link in real time
+              </h3>
+            </div>
+
+            <div className="p-6 sm:p-8">
+              <form onSubmit={runLiveGapAudit} className="flex flex-col gap-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={auditUrl}
+                  onChange={(e) => setAuditUrl(e.target.value)}
+                  placeholder="e.g. https://instagram.com/shopname or leave blank"
+                  className="flex-1 rounded-lg border border-zinc-300 px-4 py-3 text-sm focus:border-[#1D4ED8] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={auditLoading}
+                  className="rounded-lg bg-[#1D4ED8] px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                >
+                  {auditLoading ? 'Auditing...' : 'Run Live Audit'}
+                </button>
+              </form>
+
+              {auditResult && (
+                <div className="mt-6 rounded-lg border border-zinc-200 bg-zinc-50 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 rounded bg-orange-100 px-2.5 py-1 font-mono text-xs font-bold text-[#EA580C]">
+                        {auditResult.score >= 70 ? <ShieldAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                        {auditResult.grade}
+                      </span>
+                      <p className="mt-2 text-sm text-zinc-700">{auditResult.summary}</p>
+                    </div>
+                    <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2 text-center">
+                      <div className="font-mono text-[10px] uppercase text-zinc-500">Opp Score</div>
+                      <div className="font-mono text-3xl font-bold text-[#1D4ED8]">{auditResult.score}</div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-4">
+                    <div className="rounded border border-zinc-200 bg-white p-2.5">
+                      <span className="text-zinc-400">SSL / HTTPS</span>
+                      <p className={`mt-0.5 font-bold ${auditResult.hasSsl ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {auditResult.hasSsl ? 'SECURE' : 'MISSING'}
+                      </p>
+                    </div>
+                    <div className="rounded border border-zinc-200 bg-white p-2.5">
+                      <span className="text-zinc-400">MOBILE READY</span>
+                      <p className={`mt-0.5 font-bold ${auditResult.hasMobileViewport ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {auditResult.hasMobileViewport ? 'YES' : 'NO'}
+                      </p>
+                    </div>
+                    <div className="rounded border border-zinc-200 bg-white p-2.5">
+                      <span className="text-zinc-400">RESPONSE</span>
+                      <p className="mt-0.5 font-bold text-zinc-900">
+                        {auditResult.responseMs > 0 ? `${auditResult.responseMs} ms` : 'N/A'}
+                      </p>
+                    </div>
+                    <div className="rounded border border-zinc-200 bg-white p-2.5">
+                      <span className="text-zinc-400">OWNED DOMAIN</span>
+                      <p className={`mt-0.5 font-bold ${!auditResult.isSocial && auditResult.isReachable ? 'text-emerald-600' : 'text-[#EA580C]'}`}>
+                        {!auditResult.isSocial && auditResult.isReachable ? 'YES' : 'NO'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 rounded border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
+                    <strong>Recommended Pitch Angle:</strong> {auditResult.pitchAngle}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </main>
       )}
