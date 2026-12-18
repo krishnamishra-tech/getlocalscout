@@ -34,12 +34,20 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { city = 'Greater Noida', niche = 'Interior Designers' } = req.body || {};
+  const { city = '', niche = '', includeAll = false } = req.body || {};
   const apiKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
 
   if (!apiKey) {
-    return res.status(200).json({
-      source: 'Fallback Dataset (Add GOOGLE_PLACES_API_KEY in Vercel)',
+    return res.status(400).json({
+      error: 'GOOGLE_PLACES_API_KEY is missing in Vercel Environment Variables.',
+      live: false,
+      leads: []
+    });
+  }
+
+  if (!city.trim() || !niche.trim()) {
+    return res.status(400).json({
+      error: 'Please enter both a business category and a city/state/country.',
       live: false,
       leads: []
     });
@@ -52,10 +60,10 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber'
+          'places.id,places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber'
       },
       body: JSON.stringify({
-        textQuery: `${niche} in ${city}`,
+        textQuery: `${niche.trim()} in ${city.trim()}`,
         pageSize: 20,
         languageCode: 'en'
       })
@@ -65,13 +73,14 @@ export default async function handler(req, res) {
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: data.error?.message || 'Google Places API error',
+        error: data.error?.message || 'Google Places API returned an error.',
         live: false,
         leads: []
       });
     }
 
-    const leads = (data.places || [])
+    const rawPlaces = data.places || [];
+    const leads = rawPlaces
       .map((place) => {
         const rawUrl = (place.websiteUri || '').trim();
         const lowerUrl = rawUrl.toLowerCase();
@@ -82,13 +91,15 @@ export default async function handler(req, res) {
         const hasNoWebsite = !rawUrl;
         const isHttpOnly = lowerUrl.startsWith('http://');
 
-        if (!hasNoWebsite && !isSocialOnly && !isHttpOnly) return null;
+        if (!includeAll && !hasNoWebsite && !isSocialOnly && !isHttpOnly) return null;
 
         const websiteStatus = hasNoWebsite
           ? 'No Website Found'
           : isSocialOnly
           ? 'Social / Directory Only'
-          : 'Unsecured HTTP';
+          : isHttpOnly
+          ? 'Unsecured HTTP'
+          : 'Active Website';
 
         const name = place.displayName?.text || 'Local Business';
         const slug = name
@@ -96,27 +107,30 @@ export default async function handler(req, res) {
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/(^-|-$)/g, '');
 
-        const rating = Number(place.rating || 4.5);
-        const reviews = Number(place.userRatingCount || 25);
+        const rating = Number(place.rating || 0);
+        const reviews = Number(place.userRatingCount || 0);
+        const phone = place.internationalPhoneNumber || place.nationalPhoneNumber || '';
 
         return {
           id: place.id,
           name,
           slug,
-          city,
-          niche,
-          area: place.formattedAddress || city,
+          city: city.trim(),
+          niche: niche.trim(),
+          area: place.formattedAddress || city.trim(),
           rating,
           reviews,
-          phone: place.nationalPhoneNumber || '+91 98100 00000',
+          phone,
           existingUrl: rawUrl || null,
           websiteStatus,
           score: calculateOpportunityScore(rating, reviews, websiteStatus),
           reason: hasNoWebsite
-            ? `${rating}★ rating with ${reviews} reviews, yet zero website link on Google Maps—losing high-intent local search traffic.`
+            ? `${rating || 'Unrated'}★ rating with ${reviews} reviews, yet no website link on Google Maps—losing high-intent search traffic.`
             : isSocialOnly
             ? `Sends Google Maps visitors to a third-party link (${rawUrl}) instead of an owned domain.`
-            : `Website loads over unencrypted HTTP without SSL—causing mobile security warnings.`
+            : isHttpOnly
+            ? `Website loads over unencrypted HTTP without SSL—causing mobile security warnings.`
+            : `Has an active website (${rawUrl}). Audit it for speed, SSL, and mobile conversion.`
         };
       })
       .filter(Boolean)
@@ -125,12 +139,14 @@ export default async function handler(req, res) {
     return res.status(200).json({
       source: 'Live Google Places API (New)',
       live: true,
+      totalScanned: rawPlaces.length,
       leads
     });
   } catch (err) {
     return res.status(500).json({
-      error: 'Failed to query Google Places API',
-      details: err.message
+      error: `Failed to query Google Places API: ${err.message}`,
+      live: false,
+      leads: []
     });
   }
 }
