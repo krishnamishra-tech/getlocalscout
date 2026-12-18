@@ -84,7 +84,6 @@ export default async function handler(req, res) {
   const rawPlaces = [];
 
   try {
-    // Queries used to bypass Google's 60-result per-query ceiling when user picks 100
     const queries =
       desiredTotal > 60
         ? [
