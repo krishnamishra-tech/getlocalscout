@@ -13,9 +13,9 @@ const SOCIAL_OR_DIRECTORY_DOMAINS = [
 
 function calculateOpportunityScore(rating, reviews, status) {
   let score = 45;
-  if (status === 'No Website Found') score += 30;
-  else if (status === 'Social / Directory Only') score += 22;
-  else if (status === 'Unsecured HTTP') score += 15;
+  if (status === 'No Website Found') score += 32;
+  else if (status === 'Social / Directory Only') score += 24;
+  else if (status === 'Unsecured HTTP') score += 16;
 
   if (rating >= 4.5) score += 12;
   else if (rating >= 4.0) score += 8;
@@ -31,20 +31,16 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { city = 'Greater Noida', niche = 'Interior Designers' } = req.body || {};
-  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+  const apiKey = (process.env.GOOGLE_PLACES_API_KEY || '').trim();
 
   if (!apiKey) {
     return res.status(200).json({
-      source: 'Fallback Mode (Add GOOGLE_PLACES_API_KEY in Vercel for Live Google Maps)',
+      source: 'Fallback Dataset (Add GOOGLE_PLACES_API_KEY in Vercel)',
+      live: false,
       leads: []
     });
   }
@@ -60,7 +56,8 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         textQuery: `${niche} in ${city}`,
-        maxResultCount: 20
+        pageSize: 20,
+        languageCode: 'en'
       })
     });
 
@@ -68,7 +65,9 @@ export default async function handler(req, res) {
 
     if (!response.ok) {
       return res.status(response.status).json({
-        error: data.error?.message || 'Google Places API error'
+        error: data.error?.message || 'Google Places API error',
+        live: false,
+        leads: []
       });
     }
 
@@ -83,9 +82,7 @@ export default async function handler(req, res) {
         const hasNoWebsite = !rawUrl;
         const isHttpOnly = lowerUrl.startsWith('http://');
 
-        if (!hasNoWebsite && !isSocialOnly && !isHttpOnly) {
-          return null;
-        }
+        if (!hasNoWebsite && !isSocialOnly && !isHttpOnly) return null;
 
         const websiteStatus = hasNoWebsite
           ? 'No Website Found'
@@ -99,8 +96,8 @@ export default async function handler(req, res) {
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/(^-|-$)/g, '');
 
-        const rating = place.rating || 4.5;
-        const reviews = place.userRatingCount || 25;
+        const rating = Number(place.rating || 4.5);
+        const reviews = Number(place.userRatingCount || 25);
 
         return {
           id: place.id,
@@ -118,15 +115,16 @@ export default async function handler(req, res) {
           reason: hasNoWebsite
             ? `${rating}★ rating with ${reviews} reviews, yet zero website link on Google Maps—losing high-intent local search traffic.`
             : isSocialOnly
-            ? `Currently sends Google Maps visitors to a third-party social/directory link instead of an owned website.`
-            : `Website loads over unencrypted HTTP without SSL—causing mobile browser security warnings.`
+            ? `Sends Google Maps visitors to a third-party link (${rawUrl}) instead of an owned domain.`
+            : `Website loads over unencrypted HTTP without SSL—causing mobile security warnings.`
         };
       })
       .filter(Boolean)
       .sort((a, b) => b.score - a.score);
 
     return res.status(200).json({
-      source: 'Live Google Places API',
+      source: 'Live Google Places API (New)',
+      live: true,
       leads
     });
   } catch (err) {
