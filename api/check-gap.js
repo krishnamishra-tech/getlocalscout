@@ -102,7 +102,7 @@ export default async function handler(req, res) {
         ? `Reachable (${responseMs}ms), but missing mobile viewport meta tag—looks broken on phones.`
         : `Active site responded in ${responseMs}ms with HTTPS${hasMobileViewport ? ' and mobile viewport' : ''}.`,
       pitchAngle: !isOk
-        ? 'Send a live 4-second preview replacing their broken link.'
+        ? 'Send a live preview replacing their broken link.'
         : !hasSsl || !hasMobileViewport
         ? 'Pitch a modern mobile-first redesign with SSL and WhatsApp booking.'
         : 'Skip cold outreach or pitch SEO & speed optimization instead.'
@@ -117,7 +117,7 @@ export default async function handler(req, res) {
       responseMs: Date.now() - start,
       hasMobileViewport: false,
       summary: 'Domain timed out or failed to connect. Customers clicking their Google Maps website button hit a dead link.',
-      pitchAngle: 'High-urgency pitch: show them the broken link screenshot alongside your 4-second demo.'
+      pitchAngle: 'High-urgency pitch: show them the broken link screenshot alongside your custom demo.'
     });
   }
 }
