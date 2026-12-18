@@ -23,11 +23,11 @@ import {
   LogOut,
   ShieldCheck,
   ShieldAlert,
-  Lock,
   Printer,
   Trash2,
   Building2,
-  FileText
+  FileText,
+  User
 } from 'lucide-react';
 import {
   isSupabaseConfigured,
@@ -40,8 +40,10 @@ import {
   signOutSupabase
 } from './lib/supabase.js';
 
+const SCRAPE_COUNTS = [10, 20, 40, 60, 100];
+
 const QUICK_LOCATIONS = [
-  'Greater Noida, Uttar Pradesh, India',
+  'Greater Noida, UP, India',
   'Mumbai, Maharashtra, India',
   'Bengaluru, Karnataka, India',
   'Jaipur, Rajasthan, India',
@@ -142,21 +144,13 @@ function ClientPreviewSite({ lead, themeKey, onExit }) {
             </p>
             <div className="mt-8 flex flex-wrap gap-4">
               {cleanPhone && (
-                <a
-                  href={`https://wa.me/${cleanPhone}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={`inline-flex items-center gap-2 rounded-lg px-6 py-3.5 text-sm font-semibold transition ${theme.accent}`}
-                >
+                <a href={`https://wa.me/${cleanPhone}`} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-2 rounded-lg px-6 py-3.5 text-sm font-semibold transition ${theme.accent}`}>
                   <MessageSquare className="h-4 w-4" />
                   Request Free Quote
                 </a>
               )}
               {lead.phone && (
-                <a
-                  href={`tel:${lead.phone}`}
-                  className={`inline-flex items-center gap-2 rounded-lg border ${theme.border} px-6 py-3.5 text-sm font-semibold`}
-                >
+                <a href={`tel:${lead.phone}`} className={`inline-flex items-center gap-2 rounded-lg border ${theme.border} px-6 py-3.5 text-sm font-semibold`}>
                   <Phone className="h-4 w-4" />
                   {lead.phone}
                 </a>
@@ -165,13 +159,11 @@ function ClientPreviewSite({ lead, themeKey, onExit }) {
           </div>
 
           <div className={`rounded-2xl border ${theme.border} ${theme.surface} p-8 shadow-sm lg:col-span-5`}>
-            <div className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
-              Why Clients Choose Us
-            </div>
+            <div className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">Why Clients Choose Us</div>
             <div className="mt-5 space-y-4">
               {[
                 { title: 'Verified Local Reputation', desc: `Rated ${lead.rating || '4.8'}/5 across Google Maps reviews.` },
-                { title: 'Direct Response', desc: 'Skip long wait times—reach our team instantly via phone or WhatsApp.' },
+                { title: 'Direct Response', desc: 'Reach our team instantly via phone or WhatsApp.' },
                 { title: 'Transparent Estimates', desc: 'Clear upfront quotes tailored to your exact requirements.' }
               ].map((item) => (
                 <div key={item.title} className="flex gap-3">
@@ -188,14 +180,9 @@ function ClientPreviewSite({ lead, themeKey, onExit }) {
       </main>
 
       <div className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-full border border-zinc-700 bg-zinc-900/95 px-5 py-2.5 text-xs text-white shadow-xl backdrop-blur">
-        <span>
-          Custom Client Preview for <strong>{lead.name}</strong>
-        </span>
+        <span>Custom Preview for <strong>{lead.name}</strong></span>
         {onExit && (
-          <button
-            onClick={onExit}
-            className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 font-semibold text-zinc-900 hover:bg-zinc-200"
-          >
+          <button onClick={onExit} className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 font-semibold text-zinc-900 hover:bg-zinc-200">
             <ArrowLeft className="h-3 w-3" />
             Back
           </button>
@@ -206,20 +193,22 @@ function ClientPreviewSite({ lead, themeKey, onExit }) {
 }
 
 export default function App() {
-  const [view, setView] = useState('landing');
+  const [view, setView] = useState('app');
   const [appTab, setAppTab] = useState('radar');
 
   const [user, setUser] = useState(() => getSavedUser());
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authMode, setAuthMode] = useState('signup');
+  const [authMode, setAuthMode] = useState('login');
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
   const [searchCity, setSearchCity] = useState('');
   const [searchNiche, setSearchNiche] = useState('');
+  const [targetCount, setTargetCount] = useState(20);
   const [includeAllResults, setIncludeAllResults] = useState(false);
 
   const [searchResults, setSearchResults] = useState([]);
@@ -229,16 +218,14 @@ export default function App() {
 
   const [crmLeads, setCrmLeads] = useState(() => {
     try {
-      const saved = localStorage.getItem('localscout_crm_v3');
+      const saved = localStorage.getItem('localscout_crm_v4');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
   });
 
-  const [dbStatus, setDbStatus] = useState(
-    isSupabaseConfigured ? 'Supabase Connected' : 'Local Storage'
-  );
+  const [dbStatus, setDbStatus] = useState(isSupabaseConfigured ? 'Supabase Ready' : 'Local Storage');
   const [activeLead, setActiveLead] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -253,24 +240,10 @@ export default function App() {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditResult, setAuditResult] = useState(null);
 
-  const [monthlyPitches, setMonthlyPitches] = useState(45);
-  const [closeRate, setCloseRate] = useState(6);
-  const [avgDealValue, setAvgDealValue] = useState(18000);
-  const [currency, setCurrency] = useState('INR');
-
-  const openWorkspace = (targetTab = 'radar') => {
-    if (!user) {
-      setAuthMode('signup');
-      setShowAuthModal(true);
-      return;
-    }
-    setAppTab(targetTab);
-    setView('app');
-  };
-
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
+    setAuthSuccess('');
     setAuthLoading(true);
     try {
       const result =
@@ -278,14 +251,19 @@ export default function App() {
           ? await signUpWithSupabase({ email: authEmail, password: authPassword, fullName: authName })
           : await signInWithSupabase({ email: authEmail, password: authPassword });
 
+      if (authMode === 'signup' && !result.access_token && isSupabaseConfigured) {
+        setAuthSuccess('Account created! Please check your email to confirm, or disable "Confirm email" in Supabase Auth settings to log in immediately.');
+        setAuthLoading(false);
+        return;
+      }
+
       setUser(result.user);
       setShowAuthModal(false);
       setAuthName('');
       setAuthEmail('');
       setAuthPassword('');
-      setView('app');
     } catch (err) {
-      setAuthError(err.message || 'Authentication failed');
+      setAuthError(err.message || 'Authentication failed. Double-check your email and password.');
     } finally {
       setAuthLoading(false);
     }
@@ -294,7 +272,6 @@ export default function App() {
   const handleLogout = () => {
     signOutSupabase();
     setUser(null);
-    setView('landing');
   };
 
   useEffect(() => {
@@ -302,28 +279,24 @@ export default function App() {
     fetchLeadsFromSupabase()
       .then((remoteLeads) => {
         if (remoteLeads) setCrmLeads(remoteLeads);
-        setDbStatus('Supabase Connected');
+        setDbStatus('Cloud Synced');
       })
       .catch(() => {
-        setDbStatus('Local Fallback');
+        setDbStatus('Local Storage');
       });
   }, [user]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('localscout_crm_v3', JSON.stringify(crmLeads));
+      localStorage.setItem('localscout_crm_v4', JSON.stringify(crmLeads));
     } catch {
       // Ignore storage quota errors
     }
   }, [crmLeads]);
 
+  // NO SIGNUP REQUIRED TO SCRAPE LEADS
   const handleGlobalSearch = async (e) => {
     if (e) e.preventDefault();
-    if (!user) {
-      setAuthMode('signup');
-      setShowAuthModal(true);
-      return;
-    }
     if (!searchCity.trim() || !searchNiche.trim()) {
       setSearchError('Enter both a business category and a city, state, or country.');
       return;
@@ -342,15 +315,14 @@ export default function App() {
         body: JSON.stringify({
           city: searchCity.trim(),
           niche: searchNiche.trim(),
+          targetCount,
           includeAll: includeAllResults
         })
       });
 
       const rawText = await res.text();
       if (!rawText) {
-        setSearchError(
-          `Server returned an empty response (HTTP ${res.status}). Confirm api/search-leads.js is inside localscout/api/ on GitHub and Vercel Root Directory is set to "localscout".`
-        );
+        setSearchError(`Empty server response (HTTP ${res.status}). Confirm api/search-leads.js is inside localscout/api/.`);
         setLoading(false);
         return;
       }
@@ -359,9 +331,7 @@ export default function App() {
       try {
         data = JSON.parse(rawText);
       } catch {
-        setSearchError(
-          `API returned non-JSON response (HTTP ${res.status}). Check that localscout/api/search-leads.js exists and is deployed.`
-        );
+        setSearchError(`API returned non-JSON (HTTP ${res.status}). Check Vercel deployment logs.`);
         setLoading(false);
         return;
       }
@@ -386,11 +356,10 @@ export default function App() {
 
   const saveLeadToCrm = async (lead) => {
     if (!lead) return;
-    const exists = crmLeads.some((l) => l.id === lead.id);
-    if (!exists) {
+    if (!crmLeads.some((l) => l.id === lead.id)) {
       const entry = { ...lead, stage: lead.stage || 'New' };
       setCrmLeads((prev) => [entry, ...prev]);
-      await upsertLeadsToSupabase([entry]);
+      if (user) await upsertLeadsToSupabase([entry]);
     }
   };
 
@@ -400,30 +369,21 @@ export default function App() {
 
   const updateLeadStage = async (id, newStage) => {
     setCrmLeads((prev) => prev.map((l) => (l.id === id ? { ...l, stage: newStage } : l)));
-    await updateLeadStageInSupabase(id, newStage);
+    if (user) await updateLeadStageInSupabase(id, newStage);
   };
 
   const exportCsv = () => {
     if (!crmLeads.length) return;
     const headers = ['Business Name', 'City', 'Niche', 'Address', 'Rating', 'Reviews', 'Phone', 'Gap Status', 'Opp Score', 'Stage'];
     const rows = crmLeads.map((l) => [
-      `"${l.name}"`,
-      `"${l.city}"`,
-      `"${l.niche}"`,
-      `"${l.area}"`,
-      l.rating,
-      l.reviews,
-      `"${l.phone}"`,
-      `"${l.websiteStatus}"`,
-      l.score,
-      `"${l.stage || 'New'}"`
+      `"${l.name}"`, `"${l.city}"`, `"${l.niche}"`, `"${l.area}"`, l.rating, l.reviews, `"${l.phone}"`, `"${l.websiteStatus}"`, l.score, `"${l.stage || 'New'}"`
     ]);
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `localscout-crm-leads.csv`);
+    link.setAttribute('download', `localscout-leads-${targetCount}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -484,396 +444,79 @@ export default function App() {
 
   if (fullscreenDemoLead) {
     return (
-      <ClientPreviewSite
-        lead={fullscreenDemoLead}
-        themeKey={demoTheme}
-        onExit={() => setFullscreenDemoLead(null)}
-      />
+      <ClientPreviewSite lead={fullscreenDemoLead} themeKey={demoTheme} onExit={() => setFullscreenDemoLead(null)} />
     );
   }
 
-  const dealsPerMonth = ((monthlyPitches * closeRate) / 100).toFixed(1);
-  const estimatedRevenue = Math.round(((monthlyPitches * closeRate) / 100) * avgDealValue);
-  const planCost = currency === 'INR' ? 499 : 9;
-  const roiMultiple = Math.max(1, Math.round(estimatedRevenue / planCost));
   const currentTheme = DEMO_THEMES[demoTheme];
 
   const authModal = showAuthModal ? (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-7 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-xl font-bold text-zinc-900">
-              {authMode === 'signup' ? 'Create your LocalScout account' : 'Sign in to LocalScout'}
-            </h3>
-            <p className="mt-1 text-xs text-zinc-500">
-              Unlock worldwide Google Maps lead search, audit reports & CRM.
-            </p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/65 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl">
+        <div className="bg-zinc-900 px-7 py-6 text-white">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-white/10">
+                <Radar className="h-4 w-4 text-[#EA580C]" />
+              </div>
+              <span className="font-display text-lg font-bold">LocalScout</span>
+            </div>
+            <button onClick={() => setShowAuthModal(false)} className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white">
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button onClick={() => setShowAuthModal(false)} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900">
-            <X className="h-5 w-5" />
-          </button>
+          <h3 className="mt-4 font-display text-xl font-bold">
+            {authMode === 'signup' ? 'Create your free account' : 'Welcome back'}
+          </h3>
+          <p className="mt-1 text-xs text-zinc-400">
+            Sync your saved CRM leads across devices with Supabase Cloud.
+          </p>
         </div>
 
-        <form onSubmit={handleAuthSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleAuthSubmit} className="space-y-4 p-7">
           {authMode === 'signup' && (
             <div>
-              <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">Full Name</label>
-              <input
-                type="text"
-                required
-                value={authName}
-                onChange={(e) => setAuthName(e.target.value)}
-                placeholder="Your name or agency"
-                className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none"
-              />
+              <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">Full Name / Agency</label>
+              <input type="text" required value={authName} onChange={(e) => setAuthName(e.target.value)} placeholder="e.g. Krishna Mishra" className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none" />
             </div>
           )}
           <div>
-            <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">Email</label>
-            <input
-              type="email"
-              required
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-              placeholder="you@agency.com"
-              className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none"
-            />
+            <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">Email Address</label>
+            <input type="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@agency.com" className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none" />
           </div>
           <div>
             <label className="block font-mono text-[11px] font-semibold uppercase text-zinc-600">Password</label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="At least 6 characters"
-              className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none"
-            />
+            <input type="password" required minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder="Minimum 6 characters" className="mt-1 w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none" />
           </div>
-          {authError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              {authError}
-            </div>
-          )}
-          <button
-            type="submit"
-            disabled={authLoading}
-            className="w-full rounded-lg bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
-          >
-            {authLoading ? 'Please wait...' : authMode === 'signup' ? 'Create Free Account' : 'Sign In'}
-          </button>
-        </form>
 
-        <div className="mt-5 text-center text-xs text-zinc-600">
-          {authMode === 'signup' ? (
-            <>
-              Already have an account?{' '}
-              <button onClick={() => { setAuthMode('login'); setAuthError(''); }} className="font-semibold text-[#1D4ED8] hover:underline">
-                Log in
-              </button>
-            </>
-          ) : (
-            <>
-              New here?{' '}
-              <button onClick={() => { setAuthMode('signup'); setAuthError(''); }} className="font-semibold text-[#1D4ED8] hover:underline">
-                Create free account
-              </button>
-            </>
-          )}
-        </div>
+          {authError && <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">{authError}</div>}
+          {authSuccess && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">{authSuccess}</div>}
+
+          <button type="submit" disabled={authLoading} className="w-full rounded-lg bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60">
+            {authLoading ? 'Authenticating...' : authMode === 'signup' ? 'Create Account' : 'Sign In'}
+          </button>
+
+          <div className="pt-2 text-center text-xs text-zinc-600">
+            {authMode === 'signup' ? (
+              <>Already have an account? <button type="button" onClick={() => { setAuthMode('login'); setAuthError(''); setAuthSuccess(''); }} className="font-semibold text-[#1D4ED8] hover:underline">Log in</button></>
+            ) : (
+              <>New to LocalScout? <button type="button" onClick={() => { setAuthMode('signup'); setAuthError(''); setAuthSuccess(''); }} className="font-semibold text-[#1D4ED8] hover:underline">Create free account</button></>
+            )}
+          </div>
+        </form>
       </div>
     </div>
   ) : null;
 
-  // =========================================================================
-  // FULL PREMIUM LANDING PAGE
-  // =========================================================================
-  if (view === 'landing' || !user) {
-    return (
-      <div className="min-h-screen bg-white text-zinc-900 font-sans">
-        <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white">
-                <Radar className="h-4 w-4 text-[#EA580C]" />
-              </div>
-              <span className="font-display text-lg font-bold tracking-tight">LocalScout</span>
-            </div>
-
-            <nav className="hidden items-center gap-7 text-sm font-medium text-zinc-600 md:flex">
-              <a href="#how-it-works" className="hover:text-zinc-900">How It Works</a>
-              <a href="#roi" className="hover:text-zinc-900">Agency ROI</a>
-              <a href="#pricing" className="hover:text-zinc-900">Pricing</a>
-            </nav>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                onClick={() => setCurrency(currency === 'INR' ? 'USD' : 'INR')}
-                className="rounded-lg border border-zinc-200 px-2.5 py-1.5 font-mono text-xs font-medium text-zinc-700 hover:border-zinc-400"
-              >
-                {currency === 'INR' ? '₹ INR' : '$ USD'}
-              </button>
-              <button
-                onClick={() => { setAuthMode('login'); setShowAuthModal(true); }}
-                className="rounded-lg border border-zinc-300 px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50"
-              >
-                Log In
-              </button>
-              <button
-                onClick={() => { setAuthMode('signup'); setShowAuthModal(true); }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-              >
-                Sign Up Free
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <section className="blueprint-grid border-b border-zinc-200">
-          <div className="mx-auto max-w-7xl px-5 py-20 lg:py-24">
-            <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-              <div className="lg:col-span-7">
-                <div className="inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3.5 py-1 font-mono text-xs font-medium text-zinc-700">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  LIVE GOOGLE PLACES · INDIA & WORLDWIDE
-                </div>
-                <h1 className="mt-5 font-display text-4xl font-bold tracking-tight text-zinc-900 sm:text-6xl sm:leading-[1.06]">
-                  Find high-intent clients missing a real website.
-                </h1>
-                <p className="mt-5 max-w-2xl text-lg leading-relaxed text-zinc-600">
-                  Search any city across all Indian states or international markets (US, UK, UAE, Canada) for any business category. Audit their link health, print a PDF report, and pitch with a custom live preview.
-                </p>
-                <div className="mt-8 flex flex-wrap items-center gap-4">
-                  <button
-                    onClick={() => openWorkspace('radar')}
-                    className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
-                  >
-                    <Lock className="h-4 w-4" />
-                    Start Searching Leads Free
-                  </button>
-                  <button
-                    onClick={() =>
-                      setFullscreenDemoLead({
-                        name: 'Apex Studio Interiors',
-                        niche: 'Interior Designers',
-                        city: 'Mumbai',
-                        area: 'Bandra West, Mumbai',
-                        rating: 4.9,
-                        reviews: 184,
-                        phone: '+91 98200 00000'
-                      })
-                    }
-                    className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-6 py-3.5 text-sm font-semibold text-zinc-900 hover:border-zinc-900"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    View Sample Client Preview
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-300 bg-white p-6 shadow-xl lg:col-span-5">
-                <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-                  <span className="font-mono text-xs font-semibold text-zinc-500">LIVE AUDIT SNAPSHOT</span>
-                  <span className="rounded-full bg-orange-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#EA580C]">
-                    SCORE 96/100
-                  </span>
-                </div>
-                <div className="mt-4 space-y-3">
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5">
-                    <div className="text-sm font-bold text-zinc-900">Dentists in London, UK</div>
-                    <div className="mt-1 text-xs text-zinc-500">4.9★ · 212 reviews · Missing website link</div>
-                  </div>
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5">
-                    <div className="text-sm font-bold text-zinc-900">Interior Designers in Jaipur</div>
-                    <div className="mt-1 text-xs text-zinc-500">4.8★ · 140 reviews · Instagram redirect only</div>
-                  </div>
-                  <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
-                    <strong>One-click action:</strong> Generate printable PDF audit report & live client preview link.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="how-it-works" className="border-b border-zinc-200 py-20">
-          <div className="mx-auto max-w-7xl px-5">
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
-              01 · HOW IT WORKS
-            </span>
-            <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
-              From global search to signed client in 3 steps
-            </h2>
-            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-              <div className="rounded-xl border border-zinc-200 bg-white p-6">
-                <div className="font-mono text-xs font-bold text-[#EA580C]">STEP 01</div>
-                <h3 className="mt-2 font-display text-xl font-bold">Global Google Places Search</h3>
-                <p className="mt-2 text-sm text-zinc-600">
-                  Type any city in India or abroad (US, UK, UAE, Canada) and any business category. Filter for missing websites, social-only links, or HTTP sites.
-                </p>
-              </div>
-              <div className="rounded-xl border border-zinc-200 bg-white p-6">
-                <div className="font-mono text-xs font-bold text-[#1D4ED8]">STEP 02</div>
-                <h3 className="mt-2 font-display text-xl font-bold">Technical Audit Report</h3>
-                <p className="mt-2 text-sm text-zinc-600">
-                  Probe any website for HTTPS/SSL, mobile viewport, and response time. Export a clean printable PDF report to send to prospects.
-                </p>
-              </div>
-              <div className="rounded-xl border border-zinc-200 bg-white p-6">
-                <div className="font-mono text-xs font-bold text-emerald-600">STEP 03</div>
-                <h3 className="mt-2 font-display text-xl font-bold">Preview, Pitch & CRM</h3>
-                <p className="mt-2 text-sm text-zinc-600">
-                  Share a tailored client preview with your WhatsApp pitch in English or Hinglish and track deals in your Supabase CRM.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="roi" className="border-b border-zinc-200 bg-[#F4F5F7] py-20">
-          <div className="mx-auto max-w-7xl px-5">
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-              <div className="lg:col-span-6">
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#EA580C]">
-                  02 · AGENCY ROI CALCULATOR
-                </span>
-                <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
-                  One closed client pays for 3 years of Starter.
-                </h2>
-                <div className="mt-6 space-y-5">
-                  <div>
-                    <div className="flex justify-between font-mono text-xs">
-                      <span>LEADS MESSAGED / MONTH</span>
-                      <span className="font-bold">{monthlyPitches} leads</span>
-                    </div>
-                    <input type="range" min="10" max="300" value={monthlyPitches} onChange={(e) => setMonthlyPitches(Number(e.target.value))} className="mt-2 w-full accent-[#1D4ED8]" />
-                  </div>
-                  <div>
-                    <div className="flex justify-between font-mono text-xs">
-                      <span>CLOSE RATE</span>
-                      <span className="font-bold">{closeRate}%</span>
-                    </div>
-                    <input type="range" min="1" max="20" value={closeRate} onChange={(e) => setCloseRate(Number(e.target.value))} className="mt-2 w-full accent-[#1D4ED8]" />
-                  </div>
-                  <div>
-                    <div className="flex justify-between font-mono text-xs">
-                      <span>AVERAGE PROJECT FEE</span>
-                      <span className="font-bold">{currency === 'INR' ? `₹${avgDealValue.toLocaleString('en-IN')}` : `$${Math.round(avgDealValue / 40)}`}</span>
-                    </div>
-                    <input type="range" min="5000" max="75000" step="1000" value={avgDealValue} onChange={(e) => setAvgDealValue(Number(e.target.value))} className="mt-2 w-full accent-[#1D4ED8]" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col justify-center rounded-xl border border-zinc-300 bg-white p-8 lg:col-span-6">
-                <div className="font-mono text-xs uppercase text-zinc-500">Projected Monthly Pipeline</div>
-                <div className="mt-2 font-display text-4xl font-bold text-zinc-900 sm:text-5xl">
-                  {currency === 'INR' ? `₹${estimatedRevenue.toLocaleString('en-IN')}` : `$${Math.round(estimatedRevenue / 40).toLocaleString('en-US')}`}
-                  <span className="text-lg font-normal text-zinc-500"> / mo</span>
-                </div>
-                <div className="mt-6 grid grid-cols-3 gap-4 border-t border-zinc-200 pt-5 font-mono">
-                  <div>
-                    <div className="text-[11px] text-zinc-500">DEALS WON</div>
-                    <div className="mt-1 text-lg font-bold">{dealsPerMonth}/mo</div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-zinc-500">STARTER</div>
-                    <div className="mt-1 text-lg font-bold">{currency === 'INR' ? '₹499/mo' : '$9/mo'}</div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-zinc-500">ROI MULTIPLE</div>
-                    <div className="mt-1 text-lg font-bold text-[#1D4ED8]">{roiMultiple}×</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="pricing" className="py-20">
-          <div className="mx-auto max-w-7xl px-5">
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[#1D4ED8]">
-              03 · PRICING
-            </span>
-            <h2 className="mt-2 font-display text-3xl font-bold text-zinc-900">
-              Start free. Upgrade as you scale outreach.
-            </h2>
-            <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-              <div className="flex flex-col justify-between rounded-xl border border-zinc-300 bg-white p-6">
-                <div>
-                  <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Free</div>
-                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹0' : '$0'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-                  <ul className="mt-6 space-y-2.5 text-sm">
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Live global lead search</li>
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Printable audit reports</li>
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Supabase CRM & CSV export</li>
-                  </ul>
-                </div>
-                <button onClick={() => openWorkspace('radar')} className="mt-8 w-full rounded-lg border border-zinc-900 py-2.5 text-sm font-semibold text-zinc-900 hover:bg-zinc-100">
-                  Sign Up Free
-                </button>
-              </div>
-              <div className="flex flex-col justify-between rounded-xl border-2 border-[#1D4ED8] bg-white p-6 shadow-sm">
-                <div>
-                  <div className="font-mono text-xs font-semibold uppercase text-[#1D4ED8]">Starter · Popular</div>
-                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹499' : '$9'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-                  <ul className="mt-6 space-y-2.5 text-sm">
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 1,000 leads / month</li>
-                    <li className="flex items-center gap-2 font-medium"><Check className="h-4 w-4 text-[#1D4ED8]" /> Unlimited client previews</li>
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> WhatsApp pitch templates</li>
-                  </ul>
-                </div>
-                <button onClick={() => openWorkspace('radar')} className="mt-8 w-full rounded-lg bg-[#1D4ED8] py-2.5 text-sm font-semibold text-white hover:bg-blue-800">
-                  Try Starter Workspace
-                </button>
-              </div>
-              <div className="flex flex-col justify-between rounded-xl border border-zinc-300 bg-white p-6">
-                <div>
-                  <div className="font-mono text-xs font-semibold uppercase text-zinc-500">Business</div>
-                  <div className="mt-2 font-display text-4xl font-bold">{currency === 'INR' ? '₹999' : '$19'}<span className="text-sm font-normal text-zinc-500">/mo</span></div>
-                  <ul className="mt-6 space-y-2.5 text-sm">
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> 2,000 leads / month</li>
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> White-label preview bar</li>
-                    <li className="flex items-center gap-2"><Check className="h-4 w-4 text-[#1D4ED8]" /> Team CRM seats</li>
-                  </ul>
-                </div>
-                <button onClick={() => openWorkspace('radar')} className="mt-8 w-full rounded-lg bg-zinc-900 py-2.5 text-sm font-semibold text-white hover:bg-zinc-800">
-                  Open Business Workspace
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <footer className="border-t border-zinc-200 bg-[#F4F5F7] py-8">
-          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 px-5 text-xs text-zinc-500 sm:flex-row sm:items-center">
-            <div><span className="font-display font-bold text-zinc-900">LocalScout</span> · Global Lead Intelligence for Agencies.</div>
-            <button onClick={() => openWorkspace('radar')} className="font-semibold text-zinc-900 underline">Open Workspace →</button>
-          </div>
-        </footer>
-
-        {authModal}
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // AUTHENTICATED WORKSPACE
-  // =========================================================================
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-zinc-900 font-sans">
       <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <button onClick={() => setView('landing')} className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white">
-                <Radar className="h-4 w-4 text-[#EA580C]" />
-              </div>
-              <span className="font-display text-lg font-bold">LocalScout</span>
-            </button>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white">
+              <Radar className="h-4 w-4 text-[#EA580C]" />
+            </div>
+            <span className="font-display text-lg font-bold tracking-tight">LocalScout</span>
             <span className="hidden items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 font-mono text-[11px] text-zinc-600 md:inline-flex">
               <Database className="h-3 w-3 text-emerald-600" />
               {dbStatus}
@@ -895,10 +538,19 @@ export default function App() {
             </button>
           </div>
 
-          <button onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50">
-            <LogOut className="h-3.5 w-3.5" />
-            Sign Out
-          </button>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <button onClick={handleLogout} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50">
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            ) : (
+              <button onClick={() => { setAuthMode('login'); setShowAuthModal(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]">
+                <User className="h-3.5 w-3.5" />
+                Sync CRM (Optional)
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -911,7 +563,7 @@ export default function App() {
                   <Building2 className="h-3.5 w-3.5 text-[#1D4ED8]" />
                   Any Business Type / Niche
                 </label>
-                <input type="text" value={searchNiche} onChange={(e) => setSearchNiche(e.target.value)} placeholder="e.g. Interior Designers, Plumbers, Law Firms, Cafes..." className="w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none" />
+                <input type="text" value={searchNiche} onChange={(e) => setSearchNiche(e.target.value)} placeholder="e.g. Interior Designers, Plumbers, Law Firms..." className="w-full rounded-lg border border-zinc-300 px-3.5 py-2.5 text-sm focus:border-[#1D4ED8] focus:outline-none" />
               </div>
               <div className="md:col-span-5">
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
@@ -923,24 +575,44 @@ export default function App() {
               <div className="flex items-end md:col-span-2">
                 <button type="submit" disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60">
                   <Search className="h-4 w-4" />
-                  {loading ? 'Searching...' : 'Search Live'}
+                  {loading ? 'Scraping...' : `Scrape ${targetCount}`}
                 </button>
               </div>
             </form>
 
+            {/* 10 / 20 / 40 / 60 / 100 SEQUENCE SELECTOR */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11px] font-medium text-zinc-400">Quick markets:</span>
-                {QUICK_LOCATIONS.map((loc) => (
-                  <button key={loc} type="button" onClick={() => setSearchCity(loc)} className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:border-zinc-400">
-                    {loc.split(',')[0]}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] font-semibold uppercase text-zinc-500">Batch Size:</span>
+                {SCRAPE_COUNTS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setTargetCount(count)}
+                    className={`rounded-md px-3 py-1 font-mono text-xs font-bold transition ${
+                      targetCount === count
+                        ? 'bg-zinc-900 text-white shadow-sm'
+                        : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-400'
+                    }`}
+                  >
+                    {count}
                   </button>
                 ))}
               </div>
+
               <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
                 <input type="checkbox" checked={includeAllResults} onChange={(e) => setIncludeAllResults(e.target.checked)} className="rounded border-zinc-300 accent-[#1D4ED8]" />
-                Include businesses that already have websites
+                Include businesses with websites
               </label>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[11px] font-medium text-zinc-400">Quick markets:</span>
+              {QUICK_LOCATIONS.map((loc) => (
+                <button key={loc} type="button" onClick={() => setSearchCity(loc)} className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 hover:border-zinc-400">
+                  {loc.split(',')[0]}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -953,9 +625,9 @@ export default function App() {
           {!hasSearched && (
             <div className="mt-8 rounded-xl border border-dashed border-zinc-300 bg-white p-12 text-center">
               <Globe className="mx-auto h-10 w-10 text-zinc-300" />
-              <h3 className="mt-3 font-display text-lg font-bold text-zinc-900">Ready for Global Live Search</h3>
+              <h3 className="mt-3 font-display text-lg font-bold text-zinc-900">Instant Lead Scraping — No Signup Required</h3>
               <p className="mx-auto mt-1 max-w-md text-sm text-zinc-500">
-                Type any business category and any city in India or abroad above to pull fresh prospects directly from Google Places API.
+                Pick a batch size (10, 20, 40, 60, or 100), type any business and location, and pull fresh prospects directly from Google Places API.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {QUICK_NICHES.map((n) => (
@@ -969,12 +641,8 @@ export default function App() {
 
           {hasSearched && !loading && !searchError && searchResults.length === 0 && (
             <div className="mt-6 rounded-xl border border-zinc-200 bg-white p-10 text-center">
-              <h3 className="font-display text-lg font-bold text-zinc-900">
-                Scanned {totalScanned} businesses — no website gaps found
-              </h3>
-              <p className="mt-1 text-sm text-zinc-500">
-                Try checking <strong>"Include businesses that already have websites"</strong> above to view every result.
-              </p>
+              <h3 className="font-display text-lg font-bold text-zinc-900">Scanned {totalScanned} businesses — no website gaps found</h3>
+              <p className="mt-1 text-sm text-zinc-500">Try checking <strong>"Include businesses with websites"</strong> above to view every result.</p>
             </div>
           )}
 
@@ -982,30 +650,32 @@ export default function App() {
             <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
               <div className="space-y-3 lg:col-span-5">
                 <div className="text-xs font-medium text-zinc-500">
-                  Showing {searchResults.length} live results (scanned {totalScanned})
+                  Showing {searchResults.length} leads (scanned {totalScanned} of {targetCount} target)
                 </div>
-                {searchResults.map((lead) => {
-                  const selected = activeLead?.id === lead.id;
-                  const saved = crmLeads.some((c) => c.id === lead.id);
-                  return (
-                    <div key={lead.id} onClick={() => setActiveLead(lead)} className={`cursor-pointer rounded-xl border p-4 transition ${selected ? 'border-[#1D4ED8] bg-white ring-1 ring-[#1D4ED8]' : 'border-zinc-200 bg-white hover:border-zinc-400'}`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-display font-bold text-zinc-900">{lead.name}</div>
-                          <div className="mt-0.5 text-xs text-zinc-500">{lead.area}</div>
+                <div className="max-h-[680px] space-y-2.5 overflow-y-auto pr-1">
+                  {searchResults.map((lead) => {
+                    const selected = activeLead?.id === lead.id;
+                    const saved = crmLeads.some((c) => c.id === lead.id);
+                    return (
+                      <div key={lead.id} onClick={() => setActiveLead(lead)} className={`cursor-pointer rounded-xl border p-4 transition ${selected ? 'border-[#1D4ED8] bg-white ring-1 ring-[#1D4ED8]' : 'border-zinc-200 bg-white hover:border-zinc-400'}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-display font-bold text-zinc-900">{lead.name}</div>
+                            <div className="mt-0.5 text-xs text-zinc-500">{lead.area}</div>
+                          </div>
+                          <span className="rounded-lg bg-zinc-900 px-2.5 py-1 font-mono text-xs font-bold text-white">{lead.score}</span>
                         </div>
-                        <span className="rounded-lg bg-zinc-900 px-2.5 py-1 font-mono text-xs font-bold text-white">{lead.score}</span>
+                        <div className="mt-3 flex items-center justify-between font-mono text-[11px]">
+                          <span className={lead.websiteStatus === 'Active Website' ? 'text-emerald-600' : 'text-[#EA580C]'}>{lead.websiteStatus}</span>
+                          <span className="flex items-center gap-2 text-zinc-600">
+                            {saved && <span className="text-emerald-600">Saved ✓</span>}
+                            <span>{lead.rating || '-'}★ ({lead.reviews})</span>
+                          </span>
+                        </div>
                       </div>
-                      <div className="mt-3 flex items-center justify-between font-mono text-[11px]">
-                        <span className={lead.websiteStatus === 'Active Website' ? 'text-emerald-600' : 'text-[#EA580C]'}>{lead.websiteStatus}</span>
-                        <span className="flex items-center gap-2 text-zinc-600">
-                          {saved && <span className="text-emerald-600">Saved ✓</span>}
-                          <span>{lead.rating || '-'}★ ({lead.reviews})</span>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
 
               {activeLead && (
@@ -1152,7 +822,7 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl font-bold text-zinc-900">Saved Outreach CRM</h2>
-              <p className="text-sm text-zinc-600">Only leads you explicitly save appear here.</p>
+              <p className="text-sm text-zinc-600">Saved locally by default. Sign in anytime to sync to Supabase.</p>
             </div>
             <button onClick={exportCsv} disabled={!crmLeads.length} className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50">
               <Download className="h-4 w-4" />
