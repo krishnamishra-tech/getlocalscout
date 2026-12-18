@@ -1,5 +1,5 @@
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -12,12 +12,13 @@ function getHeaders(accessToken = null) {
   };
 }
 
-// ---------- AUTH (SIGN UP / LOGIN / LOGOUT) ----------
-
 export async function signUpWithSupabase({ email, password, fullName }) {
   if (!isSupabaseConfigured) {
-    // Local fallback when Supabase env vars are not set yet
-    const mockUser = { email, fullName: fullName || email.split('@')[0], id: `local-${Date.now()}` };
+    const mockUser = {
+      email,
+      fullName: fullName || email.split('@')[0],
+      id: `local-${Date.now()}`
+    };
     localStorage.setItem('localscout_user', JSON.stringify(mockUser));
     return { user: mockUser, access_token: null };
   }
@@ -53,7 +54,9 @@ export async function signUpWithSupabase({ email, password, fullName }) {
 export async function signInWithSupabase({ email, password }) {
   if (!isSupabaseConfigured) {
     const saved = localStorage.getItem('localscout_user');
-    const mockUser = saved ? JSON.parse(saved) : { email, fullName: email.split('@')[0], id: `local-${Date.now()}` };
+    const mockUser = saved
+      ? JSON.parse(saved)
+      : { email, fullName: email.split('@')[0], id: `local-${Date.now()}` };
     localStorage.setItem('localscout_user', JSON.stringify(mockUser));
     return { user: mockUser, access_token: null };
   }
@@ -93,8 +96,6 @@ export function signOutSupabase() {
   localStorage.removeItem('localscout_token');
   localStorage.removeItem('localscout_user');
 }
-
-// ---------- LEADS DATABASE ----------
 
 export async function fetchLeadsFromSupabase() {
   if (!isSupabaseConfigured) return null;
